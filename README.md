@@ -13,29 +13,38 @@ A minimal, elegant local narrative "game" using only a Narrator agent.
 - Minimal prompting: literary preambles + style examples that imply the desired output register and contract, rather than imperative rules or checklists. Hyperparameters tuned for abliterated models (higher temp + light repeat penalty).
 - Integration tests always present.
 
-## Run
+## Run `lathe new` from the current directory (the-lathe-of-heaven)
+
+No installation or venv required for basic use (the `bin/lathe` wrapper handles PYTHONPATH):
 
 ```bash
-# From the project dir, after one-time setup (example):
+# From this directory, make the bare `lathe` command available in your current shell:
+PATH=bin:$PATH lathe new
+
+# Alternatives that also work immediately:
+./bin/lathe new
+PYTHONPATH=. python -m lathe new
+```
+
+Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
+
+For the full experience with the abliterated model + sandboxing (recommended):
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
 python3 -m pip install -e '.[ollama]'
 # (or .[mlx] on Apple Silicon, or .[llama_cpp])
 
-# First, pull the model (one-time, needs net; do this in normal unsandboxed shell):
+# One-time model pull (normal unsandboxed shell):
 ollama pull huihui_ai/gemma-4-abliterated:12b
-# or your preferred strong abliterated checkpoint
 
-# Start playing (this will sandbox the client on macOS + use the abliterated):
+# Then just:
 lathe new
-# or: python -m lathe
-# or direct: ./bin/lathe
+```
 
-# Inside: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock")
-# Narrator opens with two paragraphs.
-# Then continue the story by typing what happens next / more desires / actions.
-# Commands: :quit  :log (show transcript)
+The `lathe` entry point (from the venv) will be used after install.
 ```
 
 For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated.gguf` or let detection pick; sandbox still applies where helpful.

@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Lathe top-level entry.
+
+`lathe` or `lathe new` starts the minimal player + Narrator game using the
+new abliterated model in sandboxed mode (localhost-only Seatbelt profile on mac).
+
+This is deliberately the entire product for now: one prompt to the player,
+Narrator generates the two-paragraph opening (desire respected by paragraph 2),
+then direct turns. All subsequent content 100% AI-generated.
+
+Version control is live in the repo. Integration tests live in tests/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+if sys.version_info < (3, 10):
+    sys.stderr.write("Lathe requires Python 3.10+.\n")
+    sys.exit(1)
+
+from .skeleton.__main__ import main as skeleton_main
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="lathe",
+        description="Lathe — minimal local narrator game. Player names a concrete desire; Narrator opens with two AI paragraphs that honor it. Sandboxed by default on macOS for zero external packet leakage. Uses the strong abliterated model.",
+    )
+    subparsers = parser.add_subparsers(dest="cmd", required=False)
+
+    new_parser = subparsers.add_parser(
+        "new",
+        help="Start a fresh story (the default action).",
+        description="Prompts once for a concrete desire. Narrator (abliterated model) produces two paragraphs. Second paragraph makes the desire present in a vivid scene. Subsequent input continues the story directly. Sandboxed mode on mac (localhost-only profile).",
+    )
+
+    # All the runtime flags are declared on "new" (and forwarded)
+    new_parser.add_argument("--backend", choices=["ollama", "mlx", "llama-cpp"], default=None)
+    new_parser.add_argument("--model", default=None, help="Model for the Narrator (default: huihui_ai/gemma-4-abliterated:12b via ollama)")
+    new_parser.add_argument("--log-prompts", action="store_true")
+    new_parser.add_argument("--debug", action="store_true")
+    new_parser.add_argument("--temperature", type=float, default=None)
+    new_parser.add_argument("--top-p", type=float, default=None)
+    new_parser.add_argument("--repeat-penalty", type=float, default=None)
+    new_parser.add_argument("--top-k", type=int, default=None)
+    new_parser.add_argument("--no-auto-ollama", action="store_true")
+    new_parser.add_argument("--ollama-cmd", default="ollama")
+    new_parser.add_argument(
+        "--sandbox",
+        action="store_true",
+        help="Force sandbox-exec with localhost-only profile (default on macOS). Guarantees the game process cannot send packets anywhere except the local Ollama.",
+    )
+    # We no longer expose or encourage --airgapped (the old hard no-net + MLX-only path).
+    # --airgapped is accepted only for backward compat with power users who have mlx weights;
+    # it is treated as "use mlx + strict sandbox".
+    new_parser.add_argument("--airgapped", action="store_true", help=argparse.SUPPRESS)
+
+    # If no subcommand, treat as "new"
+    args = parser.parse_args(argv)
+
+    if not args.cmd or args.cmd == "new":
+        # Build argv list for the skeleton implementation (it owns the real logic)
+        conv_argv: list[str] = []
+        for flag, attr in [
+            ("--sandbox", "sandbox"),
+            ("--airgapped", "airgapped"),
+            ("--log-prompts", "log_prompts"),
+            ("--debug", "debug"),
+            ("--no-auto-ollama", "no_auto_ollama"),
+        ]:
+            if getattr(args, attr, False):
+                conv_argv.append(flag)
+
+        for flag, attr in [
+            ("--model", "model"),
+            ("--ollama-cmd", "ollama_cmd"),
+            ("--temperature", "temperature"),
+            ("--top-p", "top_p"),
+            ("--repeat-penalty", "repeat_penalty"),
+            ("--top-k", "top_k"),
+            ("--backend", "backend"),
+        ]:
+            val = getattr(args, attr, None)
+            if val is not None:
+                conv_argv.extend([flag, str(val)])
+
+        skeleton_main(conv_argv)
+        return
+
+    print("Only 'lathe new' (or just 'lathe') is supported. Run 'lathe' or 'lathe new'.")
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

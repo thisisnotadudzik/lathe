@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """
-Convenience wrapper: run `lathe` (or ./bin/lathe) directly from source tree
-without requiring `pip install -e .` first.
+Convenience wrapper so you can run `lathe new` (and the CLI) directly
+from the project source directory without `pip install -e .` first.
 
-It sets up the path then calls the installed-style entrypoint.
-After `pip install -e .` the real `lathe` console script takes precedence when in PATH.
+Usage from the current directory (the-lathe-of-heaven):
 
-Usage examples:
-  ./bin/lathe
-  ./bin/lathe new
-  ./bin/lathe new --debug --log-prompts
+    # Preferred: make bare `lathe` command work in this shell
+    PATH=bin:$PATH lathe new
+
+    # Or run the wrapper explicitly
+    ./bin/lathe new
+
+    # Or via module (also works)
+    PYTHONPATH=. python -m lathe new
+
+It inserts the project root into PYTHONPATH then calls the main entry point.
+After `pip install -e '.[ollama]'` (in a venv), the real console-script
+`lathe` is installed and takes precedence in PATH.
 """
 
 import os
