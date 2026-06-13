@@ -19,4 +19,4 @@ mlx = ["mlx-lm"]
 lathe = "lathe.main:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]

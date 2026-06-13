@@ -15,15 +15,17 @@ A minimal, elegant local narrative "game" using only a Narrator agent.
 
 ## Run `lathe new` from the current directory (the-lathe-of-heaven)
 
-No installation or venv required for basic use (the `bin/lathe` wrapper handles PYTHONPATH):
+No installation or venv required. We use the modern `src/` layout, so there is a clean top-level `lathe` executable script at the project root.
 
 ```bash
-# From this directory, make the bare `lathe` command available in your current shell:
-PATH=bin:$PATH lathe new
+# From this directory - directly:
+./lathe new
 
-# Alternatives that also work immediately:
-./bin/lathe new
-PYTHONPATH=. python -m lathe new
+# Or (for bare `lathe` in shell):
+PATH=.:$PATH lathe new
+
+# Or via module:
+PYTHONPATH=src python -m lathe new
 ```
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
@@ -40,7 +42,7 @@ python3 -m pip install -e '.[ollama]'
 # One-time model pull (normal unsandboxed shell):
 ollama pull huihui_ai/gemma-4-abliterated:12b
 
-# Then just:
+# Then (with venv active) just:
 lathe new
 ```
 
