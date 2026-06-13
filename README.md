@@ -25,14 +25,27 @@ source .venv/bin/activate
 lathe new
 ```
 
+**Why `source .venv/bin/activate` after `make setup`?**
+
+Shell `source` / `.` only modifies the *current interactive shell's* environment (`PATH`, `VIRTUAL_ENV`, prompt, etc.).
+
+`make` runs every recipe in its own subshell. When `make setup` finishes, that subshell (and its activation) is gone. Your original shell is unaffected — hence the manual `source` step.
+
+`make run` and `make shell` handle activation for you because they keep everything in one command/subshell.
+
 (If you `rm -rf .venv` for a completely fresh iteration, just run `make setup` again.)
 
-### Even easier with direnv (set-and-forget)
+### Even easier with direnv (set-and-forget — recommended)
 
 - Install [direnv](https://direnv.net/) and add `eval "$(direnv hook zsh)"` (or bash) to your shell rc.
-- `cd` into this directory (`.envrc` will auto-create `.venv`, install deps, and activate if missing).
-- Then just type `lathe new` directly. (Run `direnv allow` the first time.)
-- For fresh iteration: `rm -rf .venv && cd .` (direnv will recreate everything on next cd).
+- `cd` into this directory.
+- Run `direnv allow` the first time (security prompt).
+- `.envrc` will automatically create `.venv` + install + activate on every future `cd` into the directory.
+- Then just type `lathe new` directly — no manual `source` ever needed.
+
+For a fresh iteration: `rm -rf .venv && cd .` (direnv will recreate on the next cd).
+
+This completely removes the "source after make setup" step from your workflow.
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
 
