@@ -25,6 +25,10 @@
 # in future sessions / new shells. We even run `direnv reload` at the end
 # (if direnv is present) to keep its internal tracking happy.
 #
+# The game no longer exec-replaces the shell process for the sandbox. It runs
+# as a child of the launcher, so errors (or :quit) return you to your normal
+# prompt instead of killing the terminal session/window.
+#
 # After running, you can also use `lathe update` (the CLI subcommand) for
 # smaller follow-on upgrades without re-sourcing.
 #

@@ -48,6 +48,8 @@ This works with or without direnv. With direnv it gives a direct activation for 
 
 The `./bin/lathe` wrapper is still available as a no-source alternative (`make update && ./bin/lathe new` or just `./bin/lathe new` after a previous update). `make run` collapses everything into a single command if you just want to play.
 
+**No more terminal window crashes on game errors**: The game client is now spawned as a *child* of the `lathe` launcher process (instead of the old exec-replace that made the sandboxed python the direct child of your shell). When the game exits (normal :quit or on error like a model connection problem), the launcher exits cleanly and your shell prompt returns. You won't see "[Process completed]" or have the tab/window close just because the game had a fatal error.
+
 ### Even easier with direnv (set-and-forget — recommended)
 
 - Install [direnv](https://direnv.net/) and add `eval "$(direnv hook zsh)"` (or bash) to your shell rc.

@@ -172,15 +172,30 @@ def ensure_ollama_server(
         serve_cmd = ["sandbox-exec", "-p", profile, ollama_cmd, "serve"]
         print("[ollama] (launch_sandboxed=True: wrapping serve under strict profile; this can be flaky)")
 
+    # Use a log file for stderr so the long-lived server isn't tied to a pipe in the
+    # launcher python (which will exec and be replaced). This prevents backpressure,
+    # fd issues on exec, or the server dying when the launcher is replaced.
+    ollama_err_log = "/tmp/lathe-ollama.stderr.log"
+    try:
+        err_log_f = open(ollama_err_log, "w")
+    except Exception:
+        err_log_f = subprocess.DEVNULL
+
     try:
         proc = subprocess.Popen(
             serve_cmd,
             env=env,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,  # capture a little stderr on failure for diagnostics
+            stderr=err_log_f,
+            start_new_session=True,  # detach so the server is independent of the launcher python (which will exec)
         )
     except FileNotFoundError:
+        if hasattr(err_log_f, "close"):
+            err_log_f.close()
         raise RuntimeError(f"'{ollama_cmd}' not found. Install Ollama or use --ollama-cmd.") from None
+    finally:
+        if hasattr(err_log_f, "close"):
+            err_log_f.close()  # close our end; child keeps the fd to the log file
 
     # Staged wait: short for the socket/port to appear, then a generous window
     # for the HTTP API + model to become responsive (large models can need 30-60s
@@ -209,7 +224,7 @@ def ensure_ollama_server(
                 return proc
             time.sleep(0.4)
 
-    # Did not become ready in time. Clean up and surface any stderr snippet.
+    # Did not become ready in time. Clean up and surface any stderr snippet from the log file.
     stderr_snippet = ""
     try:
         proc.terminate()
@@ -217,10 +232,13 @@ def ensure_ollama_server(
             proc.wait(2)
         except Exception:
             proc.kill()
-        if proc.stderr:
-            err = proc.stderr.read()
-            if err:
-                stderr_snippet = err.decode("utf-8", "replace")[-600:]
+        try:
+            with open(ollama_err_log) as f:
+                data = f.read()
+                if data:
+                    stderr_snippet = data[-600:]
+        except Exception:
+            pass
     except Exception:
         pass
 
