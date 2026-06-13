@@ -27,6 +27,12 @@ src_dir = os.path.join(project_root, "src")
 if src_dir not in sys.path:
     sys.path.insert(0, src_dir)
 
+# Also set PYTHONPATH so that any re-exec (e.g. sandbox-exec python -m lathe.skeleton)
+# or subprocess can find the module with `python -m lathe...`
+current_pp = os.environ.get("PYTHONPATH", "")
+if src_dir not in current_pp.split(os.pathsep):
+    os.environ["PYTHONPATH"] = src_dir + (os.pathsep + current_pp if current_pp else "")
+
 # Make it look like the real command
 sys.argv[0] = "lathe"
 

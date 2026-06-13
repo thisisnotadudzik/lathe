@@ -123,6 +123,15 @@ def main(argv: list[str] | None = None) -> None:
                     print(f"[warn] Could not auto-start ollama before sandbox: {e}")
                     print("Continuing; you may need --no-auto-ollama and a manually started server on 11436.")
 
+            # Ensure PYTHONPATH includes src/ so that the re-exec `python -m lathe.skeleton`
+            # (inside sandbox-exec) can locate the module when running from source tree
+            # (the root 'lathe' launcher or direct python -m only set sys.path in current proc).
+            current_pp = os.environ.get("PYTHONPATH", "")
+            # __file__ is src/lathe/skeleton/__main__.py so src is three levels up
+            src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+            if src_dir not in current_pp.split(os.pathsep):
+                os.environ["PYTHONPATH"] = src_dir + (os.pathsep + current_pp if current_pp else "")
+
             os.environ["LATHE_SANDBOXED"] = "1"
             profile = get_sandbox_profile()
             orig = list(argv) if argv is not None else sys.argv[1:]
