@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#
+# bin/lathe — project convenience wrapper.
+#
+# After `make setup` (or the equivalent pip install -e), you can run
+#   ./bin/lathe new
+# or
+#   ./bin/lathe update
+# directly from the project root without having .venv/bin on your $PATH
+# and without manually `source .venv/bin/activate` in your current shell.
+#
+# It simply execs the lathe entry point that was installed into the
+# project's own virtual environment. This gives you the correct python,
+# the latest installed code+metadata, and works for subcommands like
+# "update" (which will upgrade that same venv).
+#
+# This reduces the number of manual steps after the initial setup.
+# For a fully activated interactive shell (e.g. to run other python tools
+# from the venv), use `make shell`, direnv, or `source .venv/bin/activate`.
+#
+# The script is committed so collaborators / fresh clones get the same
+# low-friction `./bin/lathe ...` experience.
+#
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root_dir="$(cd "${script_dir}/.." && pwd)"
+venv_dir="${root_dir}/.venv"
+lathe_bin="${venv_dir}/bin/lathe"
+
+if [[ ! -x "${lathe_bin}" ]]; then
+    echo "No venv lathe found at ${lathe_bin}." >&2
+    echo "Run 'make update' (or 'make setup') first — this is the one-liner to create/refresh" >&2
+    echo "the venv and install or upgrade lathe into it." >&2
+    echo "Then: ./bin/lathe new" >&2
+    exit 1
+fi
+
+exec "${lathe_bin}" "$@"

@@ -15,29 +15,39 @@ A minimal, elegant local narrative "game" using only a Narrator agent.
 
 ## Run `lathe new` from the current directory (the-lathe-of-heaven)
 
-The recommended way for the bare `lathe new` command (no `./` or `PATH=` hacks):
+The recommended way for the bare `lathe new` command:
 
-### Easiest: one-command setup (for each fresh iteration)
+### Quick start (one-liner upgrade + play)
 
 ```bash
-make setup
-lathe update
-lathe new
+make update && ./bin/lathe new
+# or simply
+make run
 ```
 
-`lathe update` is the nice command to upgrade/reinstall lathe and its dependencies in your current activated environment.
+`make update` is now the explicit one-liner for "get the latest code, metadata, and deps into the venv" (it creates the venv on first use and does `--upgrade` thereafter).
 
-**Activation and 'source .venv/bin/activate' after setup / update**
+The committed `./bin/lathe` wrapper execs the exact `lathe` script from `.venv/bin/` using its full path, so no `source .venv/bin/activate` and no PATH mutation in your shell is required.
 
-- `make setup` (or the two-line pip equivalent) creates/updates the venv and installs the package metadata + current .py files. Because make runs in subshells, it cannot affect your parent shell's PATH / activation.
-- Once you are inside an activated shell (via `source .venv/bin/activate` or direnv), running `lathe update` does the pip upgrade using the venv's python. The entry-point `lathe` script and editable install are refreshed *in that same venv*. You can immediately type `lathe new` (or `lathe --version`) again in that same shell — no re-activation needed for the upgrade to take effect.
-- After a completely fresh `make setup` (new .venv), do the source once (or `cd .` if direnv is active) so `lathe` resolves from the new venv/bin.
+`make run` chains update + play the game in one go (inside the necessary subshell activation for that invocation).
 
-`make run` and `make shell` handle activation for you when you want one-liners.
+`lathe update` (the CLI subcommand) remains available and useful when you *are* already in an activated environment (e.g. after `make shell` or with direnv). It does the self-upgrade using the current python. If the CLI can't always "truly update itself" from an arbitrary shell (because it depends on which python invoked it), `make update` is the reliable one-liner.
 
-With direnv (recommended for zero manual source): after `make setup`, just `cd` (or `direnv reload`). .envrc only activates; upgrades remain explicit via `lathe update` / `make setup`. (If you `rm -rf .venv` for a fresh iteration, `make setup && cd .`.)
+**Why activation/source was ever a thing (the technical reason)**
 
-This matches the requested workflow: one explicit command for upgrade/setup, one for play.
+`make` executes every recipe in its own child subshell. A child cannot mutate the `PATH` (or `VIRTUAL_ENV`) of the parent interactive shell. The `lathe` you type at the prompt is a tiny script installed by pip into `.venv/bin/`. Without activation (or using a full path like the `./bin/lathe` wrapper does), your shell won't find the right one.
+
+You wanted explicit control: no auto-pip on cd (direnv only activates), and a clear "one command to upgrade". The CLI `lathe update` works well *inside* an activated shell, but if invoked from outside it may not target the project venv. Therefore `make update` (which forces the correct activation + pip inside its recipe subshells) is the dependable one-liner for upgrades.
+
+The `./bin/lathe` wrapper + `make run` + `make update` let you do the right thing with one or two commands while preserving the explicit model you asked for.
+
+With direnv:
+- `make update && direnv reload && lathe new`
+- After that, bare `lathe new` (or `lathe update`) on future `cd`s.
+
+(For a fresh iteration after `rm -rf .venv`: just `make update && ./bin/lathe new`.)
+
+`make shell` gives you a full interactive shell with the venv active when you want it.
 
 ### Even easier with direnv (set-and-forget — recommended)
 
@@ -49,12 +59,13 @@ This matches the requested workflow: one explicit command for upgrade/setup, one
 - Then just type `lathe new` directly — no manual `source` ever needed.
 
 Workflow you asked for:
-- One command to upgrade/setup: `make setup`
-- One command to play: `lathe new` (direnv handles activation on cd)
+- One (or two) command(s) to upgrade + play: `make update && ./bin/lathe new` or just `make run`
+- One explicit command for upgrades: `make update` (the reliable one-liner; `lathe update` works great once activated)
+- One command to play: `lathe new` (direnv or the bin wrapper remove the source step)
 
-For a fresh iteration or to upgrade: `make setup`, then `cd .` (direnv activates the new venv).
+For a fresh iteration or after clean: `make update` (or `make run`).
 
-This gives you explicit control over upgrades while keeping activation automatic.
+This gives the explicit control you wanted while `make update` being a clean one-liner (when the pure `lathe` self-update can't always be trusted from an unactivated shell).
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
 

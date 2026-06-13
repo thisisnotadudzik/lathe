@@ -2,27 +2,32 @@
 # Use `make setup` for fresh venv / upgrades on each iteration (explicit control).
 # .envrc (with direnv) only auto-*activates* after you run `make setup`; it never auto-upgrades.
 
-.PHONY: setup clean run help
+.PHONY: setup update clean run shell help
 
 help:
 	@echo "Targets:"
-	@echo "  setup   - Create/refresh .venv and install editable with [ollama]"
-	@echo "  run     - Activate venv and run 'lathe new' (assumes 'make setup' or 'lathe update' done)"
-	@echo "  shell   - Start a new interactive shell with the venv already activated"
-	@echo "  clean   - Remove .venv (for fresh iteration)"
+	@echo "  setup   - Create .venv + install (for a fresh clone or after clean)"
+	@echo "  update  - The one-liner to upgrade/install latest lathe + deps into the venv"
+	@echo "  run     - update + run the game (in an activated subshell)"
+	@echo "  shell   - Start a new interactive shell with venv activated"
+	@echo "  clean   - Remove .venv"
 	@echo ""
-	@echo "After 'make setup' (or for upgrades), use 'lathe update' (the nice command)"
-	@echo "to upgrade/reinstall lathe and deps. Then 'lathe new' to play."
+	@echo "Recommended one-liners (per your request):"
+	@echo "  make update                 # upgrade (or initial setup). One command."
+	@echo "  make update && ./bin/lathe new   # upgrade then play (wrapper needs no source)"
+	@echo "  make run                    # update + play the game immediately"
 	@echo ""
-	@echo "Why you sometimes still type 'source .venv/bin/activate' after 'make setup':"
-	@echo "  'make' runs recipes in *subshells*. Activation (PATH, VIRTUAL_ENV) does not"
-	@echo "  propagate to your interactive shell. 'lathe update' (run while activated)"
-	@echo "  upgrades in-place; the lathe command in your current shell becomes the new"
-	@echo "  version immediately (no re-source required for normal upgrades)."
-	@echo "  After a brand new 'make setup', use source (or direnv cd) once."
+	@echo "  make shell                  # drop into activated shell, then use bare 'lathe'"
+	@echo "  With direnv: make update && direnv reload && lathe new"
 	@echo ""
-	@echo "With direnv (see .envrc): after make setup just 'cd .' (or direnv reload);"
-	@echo "it auto-activates. No auto-upgrade ever. Explicit 'make setup' / 'lathe update' for changes."
+	@echo "Why 'lathe update' (the CLI) or source was sometimes needed before:"
+	@echo "  The CLI 'lathe update' subcommand runs inside whatever python invoked it."
+	@echo "  If your shell hasn't activated the .venv yet, it may target the wrong env."
+	@echo "  make recipes run in child subshells and cannot change your parent shell's PATH."
+	@echo "  Hence 'make update' (which does the activation + pip inside its own shell)"
+	@echo "  + the ./bin/lathe wrapper (full path to .venv/bin/lathe) give a reliable"
+	@echo "  one-liner experience without you having to type source yourself."
+	@echo "  'lathe update' still works great once you are activated (e.g. via direnv or make shell)."
 
 setup:
 	python3 -m venv .venv
@@ -30,24 +35,31 @@ setup:
 		python3 -m pip install --upgrade pip && \
 		python3 -m pip install -e '.[ollama]'
 	@echo "Setup complete."
+
+update:
+	python3 -m venv .venv
+	. .venv/bin/activate && \
+		python3 -m pip install --upgrade pip && \
+		python3 -m pip install -e '.[ollama]' --upgrade
+	@echo "Update complete."
 	@echo ""
-	@echo "If not using direnv: 'source .venv/bin/activate' in this shell now."
-	@echo "Then you can use the convenient 'lathe update' for future iterations (it upgrades"
-	@echo "the active env in place; follow-on 'lathe new' in same shell will see the update"
-	@echo "with no extra source)."
-	@echo ""
-	@echo "Recommended for zero-friction: brew install direnv, add hook to rc, 'direnv allow' here."
-	@echo "After any 'make setup', just 'cd .' (or direnv reload) to auto-activate the venv."
+	@echo "To play without sourcing:"
+	@echo "  make run"
+	@echo "  ./bin/lathe new"
+	@echo "  (or activate and use bare 'lathe new')"
 
 clean:
 	rm -rf .venv
-	@echo "Cleaned .venv. Run 'make setup' (or cd with direnv) to recreate."
+	@echo "Cleaned .venv. Run 'make update' (or make setup) to recreate."
 
-run:
+run: update
+	# The 'run' recipe runs in its own subshell (after the update prereq has
+	# completed in previous recipe shells). Activation here only affects this
+	# invocation of the game.
 	. .venv/bin/activate && lathe new
 
-shell: setup
+shell: update
 	@echo "Starting new shell with venv activated..."
 	@. .venv/bin/activate && exec $$SHELL
 
-.PHONY: setup clean run shell help
+.PHONY: setup update clean run shell help
