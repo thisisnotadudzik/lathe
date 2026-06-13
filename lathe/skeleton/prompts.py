@@ -88,11 +88,8 @@ def build_continuation_prompt(
     user = (
         "Here is how such a story is written:\n\n"
         f"{example}\n\n"
-        f"After the reader said this concrete thing must occur in the tale:\n\n\"{original_desire.strip()}\"\n\n"
-        "The story so far:\n\n"
         f"{recent_narration.strip()}\n\n"
-        "The reader adds:\n\n"
-        f"\"{player_input.strip()}\"\n\n"
+        f"{player_input.strip()}\n\n"
         "The rain arrived slantwise out of a sky the color of wet slate, each drop tapping its own small code against the warped shutters. Inside the room the single candle made the edges of things breathe.\n\n"
         f"{original_desire.strip()}"
     )
