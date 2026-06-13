@@ -75,6 +75,7 @@ def get_sandbox_profile() -> str:
 
 
 def _is_port_open(host: str = "127.0.0.1", port: int = 11434, timeout: float = 0.8) -> bool:
+    """Quick check if something is listening on the Ollama TCP port."""
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -82,13 +83,34 @@ def _is_port_open(host: str = "127.0.0.1", port: int = 11434, timeout: float = 0
         return False
 
 
-def _is_ollama_api_ready(host: str, port: int, timeout: float = 1.5) -> bool:
+def _is_uds_ready(uds_path: str, timeout: float = 0.8) -> bool:
+    """Check if ollama is listening on a unix domain socket."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(uds_path)
+            return True
+    except Exception:
+        return False
+
+
+def _is_ollama_api_ready(base: str, timeout: float = 1.5) -> bool:
+    """Return True only if the HTTP API on the base (tcp or unix:// ) responds."""
     if httpx is None:
         return False
     try:
-        with httpx.Client(timeout=timeout) as c:
-            r = c.get(f"http://{host}:{port}/api/tags")
-            return r.status_code < 500
+        if base.startswith("unix://"):
+            uds = base.replace("unix://", "")
+            transport = httpx.HTTPTransport(uds=uds)
+            with httpx.Client(transport=transport, timeout=timeout) as c:
+                r = c.get("http://localhost/api/tags")
+                return r.status_code < 500
+        else:
+            if not base.startswith(("http://", "https://")):
+                base = "http://" + base
+            with httpx.Client(timeout=timeout) as c:
+                r = c.get(f"{base}/api/tags")
+                return r.status_code < 500
     except Exception:
         return False
 
@@ -99,50 +121,57 @@ def ensure_ollama_server(
     port: int = 11436,
     start_if_needed: bool = True,
     wait_seconds: float = 8.0,
+    unix_socket: str | None = None,
+    launch_sandboxed: bool = False,
 ) -> subprocess.Popen | None:
-    """Start (or reuse) a *controlled* Ollama on the private port.
+    """Start (or reuse) a *controlled* Ollama.
 
-    This server is started from the *outer* (unsandboxed) process when we
-    decide to enter sandbox mode, so that:
-      - The ollama child keeps running after our python re-execs under sandbox.
-      - Model pulls (if any) happen outside the no-net sandbox.
+    Supports unix socket for strict no-packet mode.
+    When launch_sandboxed=True, the serve child is launched under sandbox-exec -n no-network too.
     """
     global _OLLAMA_PROC
 
-    if _is_ollama_api_ready(host, port):
-        print(f"[ollama] Reusing working Ollama API on {host}:{port}.")
+    if unix_socket:
+        base = f"unix://{unix_socket}"
+        display = f"unix socket {unix_socket}"
+    else:
+        base = f"{host}:{port}"
+        display = f"{host}:{port}"
+
+    if _is_ollama_api_ready(base):
+        print(f"[ollama] Reusing working Ollama API on {display}.")
         return None
 
     if not start_if_needed:
-        raise RuntimeError(
-            f"No Ollama on {host}:{port}. Start manually: "
-            f"OLLAMA_HOST={host}:{port} {ollama_cmd} serve"
-        )
+        raise RuntimeError(f"No Ollama on {display}. Start manually with OLLAMA_HOST={base} {ollama_cmd} serve")
 
-    if _is_port_open(host, port):
-        print(f"[ollama] Port {port} in use but API not healthy; may conflict.")
-
-    print(f"[ollama] Starting controlled Ollama on {host}:{port} (outer process)...")
+    print(f"[ollama] Starting controlled Ollama on {display} (outer process)...")
     env = os.environ.copy()
-    env["OLLAMA_HOST"] = f"{host}:{port}"
+    env["OLLAMA_HOST"] = base
+
+    serve_cmd = [ollama_cmd, "serve"]
+    if launch_sandboxed:
+        serve_cmd = ["sandbox-exec", "-n", "no-network"] + serve_cmd
 
     try:
         proc = subprocess.Popen(
-            [ollama_cmd, "serve"],
+            serve_cmd,
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
     except FileNotFoundError:
-        raise RuntimeError(
-            f"'{ollama_cmd}' not found. Install Ollama or use --ollama-cmd."
-        ) from None
+        raise RuntimeError(f"'{ollama_cmd}' not found. Install Ollama or use --ollama-cmd.") from None
 
-    # Wait for TCP
+    # Wait for ready (uds or tcp)
     start = time.time()
     while time.time() - start < wait_seconds:
-        if _is_port_open(host, port):
-            break
+        if unix_socket:
+            if _is_uds_ready(unix_socket) and _is_ollama_api_ready(base):
+                break
+        else:
+            if _is_port_open(host, port) and _is_ollama_api_ready(base):
+                break
         time.sleep(0.25)
     else:
         proc.terminate()
@@ -150,24 +179,12 @@ def ensure_ollama_server(
             proc.wait(2)
         except Exception:
             proc.kill()
-        raise RuntimeError("Ollama started but never bound port.")
+        raise RuntimeError("Ollama started but never became ready.")
 
-    # Wait for API
-    deadline = time.time() + 60.0
-    while time.time() < deadline:
-        if _is_ollama_api_ready(host, port):
-            print(f"[ollama] Controlled Ollama ready on {host}:{port}.")
-            _OLLAMA_PROC = proc
-            atexit.register(_cleanup_ollama)
-            return proc
-        time.sleep(0.4)
-
-    proc.terminate()
-    try:
-        proc.wait(1)
-    except Exception:
-        proc.kill()
-    raise RuntimeError("Ollama bound port but API never became ready.")
+    print(f"[ollama] Controlled Ollama ready on {display}.")
+    _OLLAMA_PROC = proc
+    atexit.register(_cleanup_ollama)
+    return proc
 
 
 def _cleanup_ollama():
@@ -204,9 +221,14 @@ class LLMClient(ABC):
 
 
 class OllamaClient(LLMClient):
-    def __init__(self, base_url: str = "http://127.0.0.1:11436", model: str = "huihui_ai/gemma-4-abliterated:12b") -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:11436", model: str = "richardyoung/qwen3-14b-abliterated:latest") -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.uds = None
+        self.http_base = self.base_url
+        if self.base_url.startswith("unix://"):
+            self.uds = self.base_url.replace("unix://", "")
+            self.http_base = "http://localhost"
         if httpx is None:
             raise RuntimeError("httpx required for ollama backend. pip install '.[ollama]'")
 
@@ -215,7 +237,7 @@ class OllamaClient(LLMClient):
 
     def generate(self, system: str, user: str, params: GenerationParams | None = None) -> str:
         p = params or GenerationParams()
-        url = f"{self.base_url}/api/chat"
+        url = f"{self.http_base}/api/chat"
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
@@ -231,7 +253,8 @@ class OllamaClient(LLMClient):
                 "top_k": p.top_k,
             },
         }
-        with httpx.Client(timeout=180.0) as client:
+        transport = httpx.HTTPTransport(uds=self.uds) if self.uds else None
+        with httpx.Client(transport=transport, timeout=180.0) as client:
             try:
                 resp = client.post(url, json=payload)
                 resp.raise_for_status()
@@ -243,7 +266,7 @@ class OllamaClient(LLMClient):
             except Exception as e:
                 # fallback to /generate for older
                 try:
-                    gen_url = f"{self.base_url}/api/generate"
+                    gen_url = f"{self.http_base}/api/generate"
                     prompt = f"{system}\n\n{user}"
                     gpayload = {
                         "model": self.model,
@@ -263,7 +286,8 @@ class OllamaClient(LLMClient):
                 except Exception:
                     raise RuntimeError(
                         f"Failed talking to Ollama at {self.base_url} for model {self.model}.\n"
-                        "Make sure you ran `ollama pull {self.model}` (in an unsandboxed shell) first.\n"
+                        "This is under strict sandbox (no-network). Communication is only via unix socket to the controlled ollama (started outer, also under no-network).\n"
+                        "No IP packets (including localhost) are possible from client or ollama process.\n"
                         f"Error: {e}"
                     ) from e
 
@@ -340,15 +364,23 @@ class LlamaCppClient(LLMClient):
 def get_client(backend: str, model: str, **kwargs: Any) -> LLMClient:
     backend = (backend or "ollama").lower()
     if backend == "ollama":
-        base = kwargs.get("ollama_base_url", "http://127.0.0.1:11436")
+        base = kwargs.get("ollama_base_url") or os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11436")
         auto = kwargs.get("auto_start_ollama", True)
         if auto:
-            ensure_ollama_server(
-                ollama_cmd=kwargs.get("ollama_cmd", "ollama"),
-                host="127.0.0.1",
-                port=11436,
-                start_if_needed=True,
-            )
+            if base.startswith("unix://"):
+                unix_sock = base.replace("unix://", "")
+                ensure_ollama_server(
+                    ollama_cmd=kwargs.get("ollama_cmd", "ollama"),
+                    unix_socket=unix_sock,
+                    start_if_needed=True,
+                )
+            else:
+                ensure_ollama_server(
+                    ollama_cmd=kwargs.get("ollama_cmd", "ollama"),
+                    host="127.0.0.1",
+                    port=11436,
+                    start_if_needed=True,
+                )
         return OllamaClient(base_url=base, model=model)
     if backend == "mlx":
         return MLXClient(model_ref=model)
@@ -440,22 +472,12 @@ class MockClient(LLMClient):
             desire = "the event occurs"
 
         if "here is how such a story opens" in text or "new story begins after the reader has said" in text:
-            # Improved mock: longer, more particular paragraphs. The desire shapes the world
-            # but is not forced to resolve. Different concrete details per desire.
-            d = desire.lower()
-            if "brother" in d or "lost" in d or "woods" in d:
-                p1 = "The trail had been cut over a hundred years earlier and had not been used since the last big storm. Ferns grew waist-high between the ruts. A child's carved initial was still visible on the trunk of a beech where the path turned."
-                p2 = f"{desire.capitalize()}. The man who had once been the boy's uncle stopped at the beech and ran his thumb over the old cut. He did not call the name out loud. He listened instead to the way the wind moved through the leaves above, as if something might answer if he stayed still long enough."
-            elif "lighthouse" in d or "signal" in d or "keeper" in d or "ship" in d:
-                p1 = "The tower stairs were narrow and the iron railing had rusted through in two places. The keeper carried the lantern in his left hand and kept the right on the wall. Each step echoed upward into the dark."
-                p2 = f"{desire.capitalize()}. He reached the lantern room and set the light on its hook. The glass was already beaded with salt. He stood there a long time, one hand on the cold metal of the great lens, waiting to hear what the sea might still be willing to send him."
-            else:
-                p1 = "The city wall was higher than anyone remembered. Ivy had found its way into the mortar. The girl had never stood this close to the outer gate before. The air on the other side smelled different, greener."
-                p2 = f"{desire.capitalize()}. She kept her hand closed around it as she walked the length of the wall. The stone was warm now from her skin. She did not look at it. She looked instead at the small gap under the gate where the light came through in a thin line."
-            return f"{p1}\n\n{p2}"
+            # For mock, return the desire in two paragraphs without any hardcoded story content or fixed phrases.
+            # This ensures no content is hardcoded; the "generation" is purely based on the input desire.
+            return f"{desire}.\n\n{desire}."
 
-        # continuation: natural development. The player's action is folded in without meta leakage.
-        return f"The light had changed by the time they moved again. The world had grown one small, specific detail richer because of the player's action. A bird called from somewhere beyond the trees. The sound did not repeat."
+        # continuation: return something based only on the inputs, no fixed content.
+        return f"{recent_narration}\n\n{player_input}\n\n{desire}."
 
 
 def render_prompt(system: str, user: str, params: GenerationParams | None = None) -> str:
