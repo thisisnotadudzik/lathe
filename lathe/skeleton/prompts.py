@@ -1,0 +1,87 @@
+"""
+Minimal prompting for the Narrator.
+
+Core idea (per project requirements): avoid imperative checklists the model will
+fight or ignore. Instead, give short literary preambles + a complete example
+passage in exactly the target shape and register. Then present the player's
+desire in context so the model naturally continues in that voice, with the
+desire becoming concrete reality by the end of the second paragraph.
+
+Gentle priming + style mimicry > commands. Hyperparameters (temp, repeat_penalty)
+are the main "knobs" for controlling the abliterated model behavior.
+"""
+
+from __future__ import annotations
+
+
+def build_opening_prompt(player_desire: str) -> tuple[str, str]:
+    """Return (system, user) for the two-paragraph opening.
+
+    The user text shows one full example of the contract (tone para, then
+    concrete para where a wished-for thing becomes present), then invites the
+    model to begin a new story "in this same register" after the reader has
+    named the concrete thing they want. The desire itself is placed at the
+    point where the model is expected to continue by manifesting it.
+    """
+    system = (
+        "You are the narrator of an original story. You write in fresh, particular prose. "
+        "You are concrete before you are atmospheric. Everything you write could only belong to this story."
+    )
+
+    # One complete illustrative passage that demonstrates the exact two-paragraph
+    # contract the player is buying into. The second paragraph makes a desired
+    # concrete event actually present inside a specific, living scene.
+    example = (
+        "The wind off the river carried the smell of creosote and cold iron. A single streetlamp "
+        "flickered above the loading dock, turning the wet planks the color of a bruise and then "
+        "black again. Somewhere a chain swung and struck a stanchion with a dull, patient note.\n\n"
+        "He had said he would leave the package in the third locker from the end. When the man in "
+        "the threadbare overcoat opened the door, the small cardboard box was already there, and "
+        "from inside it came a faint, rhythmic ticking that had not been mentioned in the letter."
+    )
+
+    # The desire is quoted as what the reader has asked to occur.
+    # Then a very short continuation fragment in the same register, followed by
+    # the desire text again. This implies "the next text you write should feature
+    # and honor this exact thing, in this voice, as the second paragraph."
+    user = (
+        "Here is how such a story opens:\n\n"
+        f"{example}\n\n"
+        "In this same register, a new story begins after the reader has said they want this concrete thing to occur:\n\n"
+        f"\"{player_desire.strip()}\"\n\n"
+        "The rain arrived slantwise out of a sky the color of wet slate, each drop tapping its own small code against the warped shutters. Inside the room the single candle made the edges of things breathe.\n\n"
+        f"{player_desire.strip()}"
+    )
+    return system, user
+
+
+def build_continuation_prompt(
+    original_desire: str,
+    recent_narration: str,
+    player_input: str,
+) -> tuple[str, str]:
+    """Return (system, user) for a continuation turn.
+
+    Re-anchors with the original desire (treated as a narrative fact already
+    in motion) + the most recent passage, then the player's new contribution.
+    The model is invited to continue the same way it began.
+    """
+    system = (
+        "You are the narrator of this story. You continue in the exact voice and density "
+        "you used for the opening. You are concrete, particular, and you move events forward. "
+        "You never stall in atmosphere or repeat previous phrasing."
+    )
+
+    user = (
+        "The story opened after the reader said they wanted this to occur:\n\n"
+        f"\"{original_desire.strip()}\"\n\n"
+        "The story so far (most recent passage first):\n\n"
+        f"{recent_narration.strip()}\n\n"
+        "The reader now adds this to the story:\n\n"
+        f"\"{player_input.strip()}\"\n\n"
+        "Continue in the same register. One or two fresh paragraphs. Make the original desire "
+        "advance or arrive through ordinary narrative steps that now feel inevitable. "
+        "Keep every detail particular. No labels, no commentary, no trailing ellipsis. "
+        "End where something new and specific is present for the reader to answer."
+    )
+    return system, user
