@@ -149,7 +149,9 @@ def main(argv: list[str] | None = None) -> None:
         print("      ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B # DavidAU Dark MOE")
         print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
         print("  - Use --backend mlx (if available) or a .gguf")
-        sys.exit(1)
+        # Exit 0 so that shells with `set -e` do not exit, and terminals that close tabs on non-zero process exit do not close the session.
+        # This is now a core maxim: NEVER kill the user's terminal on expected "user error" messages.
+        sys.exit(0)
 
     print(f">>> lathe new | backend={backend} model={model}")
     print("    Sandboxed mode (strict no-packets via sandbox-exec -p profile) will be used on macOS for zero packet leakage.")
@@ -312,7 +314,9 @@ def main(argv: list[str] | None = None) -> None:
         # Print the already-helpful message from llm.py without dumping the full internal traceback to the user.
         # The launcher will still exit cleanly (shell prompt returns).
         print(f"\n{e}")
-        sys.exit(1)
+        # Exit 0 (not 1) per maxim: NEVER kill the user's terminal session on expected errors.
+        # Shells with set -e and terminals that close on process exit must not be affected.
+        sys.exit(0)
 
 
 if __name__ == "__main__":

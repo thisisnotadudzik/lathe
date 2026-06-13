@@ -96,6 +96,7 @@ stop-ollama:
 	@echo "  # or brew services start ollama"
 	@echo ""
 	@echo "Then start controlled UDS server in a *separate tab* (see README or error messages for exact commands)."
+	@true  # Always exit 0. Per maxim: NEVER kill the user's terminal on expected cases (non-zero make would trigger set -e in shell or tab close).
 
 clean:
 	rm -rf .venv
