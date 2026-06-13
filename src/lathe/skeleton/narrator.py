@@ -73,8 +73,8 @@ def _ensure_two_paragraphs(text: str) -> str:
     """
     t = _strip_leakage(text)
     if not t:
-        # Last resort only. No game fiction content here.
-        return "The scene starts in a particular way.\n\nThe event the player named occurs."
+        # Last resort only. No game fiction content here. Return empty to avoid hardcoding.
+        return ""
 
     t = re.sub(r'\r\n?', '\n', t)
     blocks = [b.strip() for b in re.split(r'\n\s*\n+', t) if b.strip()]
@@ -114,8 +114,8 @@ def _ensure_two_paragraphs(text: str) -> str:
 def _clean_continuation(text: str) -> str:
     t = _strip_leakage(text).strip()
     if not t:
-        # Last resort only. No game fiction content here.
-        return "The action leads to the next specific change."
+        # Last resort only. No game fiction content here. Return empty to avoid hardcoding.
+        return ""
     t = re.sub(r'\n{3,}', '\n\n', t)
     if not t.endswith(('.', '!', '?')):
         t = t.rstrip(' ,;:—–-') + '.'
@@ -149,7 +149,25 @@ class Narrator:
     def generate_opening(self, player_desire: str) -> str:
         system, user = build_opening_prompt(player_desire)
         raw = self._generate(system, user, max_tokens=420, temperature=self.params.temperature)
-        return _ensure_two_paragraphs(raw)
+        cleaned = _ensure_two_paragraphs(raw)
+        # NOTE on paragraph quality control (TODO / needed improvement):
+        # We are seeing broken fragments (e.g. output starting with "," or meta like "Okay, let's see"),
+        # literal repetition of the desire ("I want X.. I want X.."), and failure to produce
+        # two proper, substantial paragraphs that build a vivid world first and respect the
+        # desire only by the second para (without rushing or echoing the prompt verbatim).
+        # Current mitigations (_strip_leakage, _ensure split + punctuation hygiene, longer max_tokens)
+        # are not enough.
+        # We need a dedicated way to control/ensure paragraph quality:
+        # - Heuristic checks post-generation: min length per para (e.g. 40+ words), no leading punctuation,
+        #   no meta phrases ("The user wants", "previous opening", "First, I need", "Okay, let's see", "</think>"),
+        #   desire keywords appear but not as the entire first sentence of para 2,
+        #   no exact repeats of sentences.
+        # - If quality low: retry generation (with slightly different temp, or append "in fresh prose" to user,
+        #   or use a small critic model to score, or fall back to more explicit but still gentle prompt variant).
+        # - This should be configurable (e.g. --quality strict/normal) and logged with --log-prompts.
+        # Without this, we get the exact broken outputs reported (fragments, desire echo, meta leakage).
+        # Do not hardcode content in mitigations.
+        return cleaned
 
     def generate_continuation(
         self,

@@ -36,9 +36,8 @@ def build_opening_prompt(player_desire: str) -> tuple[str, str]:
         "The orchard had not been pruned in a decade. Apple trees grew wild, their branches tangled "
         "with ropes of old ivy. Fallen fruit lay soft and buzzing with flies underfoot. At the center "
         "stood a stone well whose rope had rotted through years ago.\n\n"
-        "A girl in a faded yellow dress lowered a bucket on a new cord. The water that came up was cold "
-        "and tasted of leaves and iron. She drank, then set the bucket on the stones. Something small and "
-        "bright had lodged in the bucket's rim, half-hidden by moss."
+        "Water rose cold from the depths when the bucket was lowered on a new cord. It tasted of leaves "
+        "and iron. On the rim, something small and bright had lodged, half-hidden by moss."
     )
 
     # Present the desire as the premise. End the prompt so the model's generation
@@ -46,8 +45,8 @@ def build_opening_prompt(player_desire: str) -> tuple[str, str]:
     user = (
         "Here is how such a story opens:\n\n"
         f"{example}\n\n"
-        "In this same register, here begins the opening of a new story after the reader has said they want this concrete thing to occur in it:\n\n"
-        f"\"{player_desire.strip()}\""
+        f"The reader wants a story in which this occurs: \"{player_desire.strip()}\"\n\n"
+        "Here is the opening of a new story in the same register where the above desire will begin to unfold over time:"
     )
     return system, user
 
@@ -84,7 +83,9 @@ def build_continuation_prompt(
     user = (
         "Here is how such a story is written:\n\n"
         f"{example}\n\n"
+        "The story so far:\n\n"
         f"{recent_narration.strip()}\n\n"
-        f"{player_input.strip()}"
+        f"The reader adds this to the story: \"{player_input.strip()}\"\n\n"
+        "Continue in the same register:"
     )
     return system, user

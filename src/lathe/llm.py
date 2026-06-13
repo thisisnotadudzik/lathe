@@ -472,8 +472,9 @@ class MockClient(LLMClient):
             desire = "the event occurs"
 
         if "here is how such a story opens" in text or "new story begins after the reader has said" in text:
-            # For mock, return the desire in two paragraphs without any hardcoded story content or fixed phrases.
-            # This ensures no content is hardcoded; the "generation" is purely based on the input desire.
+            # For mock (when no real backend), return minimal based only on desire to avoid any hardcoded narrative.
+            # Real model should produce proper prose; this is just to keep the game loop testable.
+            # Note: this can produce repetitive/short output like "desire. desire." – see quality control note.
             return f"{desire}.\n\n{desire}."
 
         # continuation: return something based only on the inputs, no fixed content.
