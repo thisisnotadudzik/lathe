@@ -47,11 +47,28 @@ if [[ ! -x "${lathe_bin}" ]]; then
     exit 1
 fi
 
-# Run the real lathe *without* exec.
-# This keeps the wrapper bash process as the direct child of your interactive shell.
-# The python (version / new / etc.) runs as a grandchild.
-# When it ends, the wrapper exits normally and your shell prompt returns.
-# This ensures "lathe version", "lathe new", etc. never cause the terminal tab
-# to close with "[Process completed]".
-"$lathe_bin" "$@"
-exit $?
+# The "trick" to run inside a sandbox and launch everything within there:
+# On macOS, for `lathe new` (or bare `lathe`), we launch the python under
+# sandbox-exec -p <profile> from the very beginning. This sandboxes the entire
+# launcher + client logic. Inside the python, we then launch the controlled
+# Ollama also under sandbox-exec -p profile (via launch_sandboxed=True).
+# This way everything (python + ollama serve child) runs "inside the sandbox".
+# No separate terminal needed; just `lathe new` in one tab.
+# The profile allows unix-sockets + file/process/etc but denies IP network.
+if [[ "$1" == "new" || -z "$1" ]]; then
+    # Get the profile string by running the venv python (can import lathe).
+    # Fallback to a minimal profile if needed.
+    profile=$("$lathe_bin" --print-sandbox-profile 2>/dev/null || python3 -c '
+import sys
+sys.path.insert(0, "'$root_dir'/src")
+from lathe.llm import get_sandbox_profile
+print(get_sandbox_profile())
+' )
+    export LATHE_SANDBOXED=1
+    exec sandbox-exec -p "$profile" "$lathe_bin" "$@"
+else
+    # For update, version, etc. (no game sandbox needed), run directly.
+    # (The update subcommand will still drop the re-activation hint.)
+    "$lathe_bin" "$@"
+    exit $?
+fi

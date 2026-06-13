@@ -149,10 +149,31 @@ def main(argv: list[str] | None = None) -> None:
         print("      ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B # DavidAU Dark MOE")
         print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
         print("  - Use --backend mlx (if available) or a .gguf")
-        print("Run commands ONE LINE AT A TIME. Do not paste multi-line blocks (zsh paste artifacts and comments can cause make to see bad target like '#').")
+        print("Run commands ONE LINE AT A TIME. Do not paste multi-line blocks with # comments (zsh can misparse 'make foo # bar' causing bad target '#').")
+        print("`lathe new` now auto-starts the controlled UDS Ollama (detached, in background) so everything stays in one terminal tab.")
         # Exit 0 so that shells with `set -e` do not exit, and terminals that close tabs on non-zero process exit do not close the session.
         # This is now a core maxim: NEVER kill the user's terminal session on expected "user error" messages.
         sys.exit(0)
+
+    # Always ensure the controlled private UDS Ollama *in the outer (unsandboxed) process*
+    # before any sandbox re-spawn. This starts it detached (background) if needed,
+    # waits for it to be ready, and sets OLLAMA_HOST. The (possibly sandboxed) client
+    # then talks only over the UDS. This eliminates the need for two terminals or
+    # --no-auto-ollama for normal use. The server itself is not under the client
+    # profile (for reliable large-model startup); only the client is strictly sandboxed.
+    if backend == "ollama" and not args.no_auto_ollama:
+        unix_socket = "/tmp/lathe-ollama.sock"
+        try:
+            os.unlink(unix_socket)
+        except FileNotFoundError:
+            pass
+        ensure_ollama_server(
+            ollama_cmd=args.ollama_cmd,
+            unix_socket=unix_socket,
+            start_if_needed=True,
+            launch_sandboxed=True,  # launch the server also under the (same) sandbox profile
+        )
+        os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
 
     print(f">>> lathe new | backend={backend} model={model}")
     print("    Sandboxed mode (strict no-packets via sandbox-exec -p profile) will be used on macOS for zero packet leakage.")

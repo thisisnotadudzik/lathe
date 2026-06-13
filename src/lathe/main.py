@@ -27,6 +27,14 @@ from .skeleton.__main__ import main as skeleton_main
 
 
 def main(argv: list[str] | None = None) -> None:
+    if argv is None:
+        argv = sys.argv[1:]
+
+    if "--print-sandbox-profile" in argv:
+        from .llm import get_sandbox_profile
+        print(get_sandbox_profile())
+        return
+
     parser = argparse.ArgumentParser(
         prog="lathe",
         description="Lathe — minimal local narrator game. Player names a concrete desire; Narrator opens with two AI paragraphs that honor it. Sandboxed by default on macOS (strict no-network: no packets at all from client or ollama process). Requires a real model — no mock fallback.",
