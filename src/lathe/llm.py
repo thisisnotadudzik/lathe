@@ -227,11 +227,23 @@ def ensure_ollama_server(
     msg = "Ollama started but never became ready."
     if stderr_snippet:
         msg += f"\n[ollama stderr tail]\n{stderr_snippet}"
-    msg += (
-        "\nTips: ensure the model is pulled for the instance that will serve it "
-        "(ollama pull <model>), increase patience, or use --no-auto-ollama and start "
-        "a server yourself: OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve"
-    )
+    if "address already in use" in (stderr_snippet or "") or ":11434" in (stderr_snippet or ""):
+        msg += (
+            "\n\nYour main Ollama (the desktop app or a previous `ollama serve`) is already "
+            "listening on the default TCP port 11434. This conflicts with starting our "
+            "controlled private instance on the unix socket.\n"
+            "To run under the strict sandbox (zero packet leakage from the client):\n"
+            "  - Fully quit the Ollama desktop app (or stop anything listening on 11434).\n"
+            "  - Or start the private server yourself in another terminal first:\n"
+            "      OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve\n"
+            "    Then run the game with: lathe new --no-auto-ollama\n"
+        )
+    else:
+        msg += (
+            "\nTips: ensure the model is pulled for the instance that will serve it "
+            "(ollama pull <model>), increase patience, or use --no-auto-ollama and start "
+            "a server yourself: OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve"
+        )
     raise RuntimeError(msg)
 
 

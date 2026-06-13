@@ -71,20 +71,31 @@ def main(argv: list[str] | None = None) -> None:
     DEFAULT_OLLAMA = "richardyoung/qwen3-14b-abliterated:latest"
     DEFAULT_MLX = "mlx-community/Llama-3.2-3B-Instruct-4bit"
 
-    # Decide backend + model
+    already_sandboxed = os.environ.get("LATHE_SANDBOXED") == "1"
+
+    # Decide backend + model.
+    # IMPORTANT: inside the sandbox re-exec (already_sandboxed), we must NOT call
+    # detect_available_backend(). The strict no-TCP profile blocks the localhost
+    # probes, so detect would return "none" even if a perfectly good ollama is
+    # available on the private uds we configured from the outer process.
+    # The outer process (unsandboxed) does the detection + ensure, then passes
+    # explicit --backend/--model on the re-exec argv so the inner uses them.
     model = args.model
     if (model or "").lower().endswith(".gguf"):
         backend = "llama-cpp"
     elif args.airgapped:
         backend = "mlx"
     else:
-        backend = args.backend or detect_available_backend()[0] or "ollama"
-        # On Apple Silicon, if mlx-lm is present, we still prefer ollama+abliterated
-        # (the whole point is to use the good abliterated checkpoint). Only fall
-        # to mlx if the user forced it or no ollama path is viable.
-        if backend in ("none", "ollama") and sys.platform == "darwin":
-            # keep ollama + the abliterated as the primary path
-            pass
+        if already_sandboxed:
+            backend = args.backend or "ollama"
+        else:
+            backend = args.backend or detect_available_backend()[0] or "ollama"
+            # On Apple Silicon, if mlx-lm is present, we still prefer ollama+abliterated
+            # (the whole point is to use the good abliterated checkpoint). Only fall
+            # to mlx if the user forced it or no ollama path is viable.
+            if backend in ("none", "ollama") and sys.platform == "darwin":
+                # keep ollama + the abliterated as the primary path
+                pass
 
     if not model:
         if backend == "llama-cpp":
@@ -146,7 +157,6 @@ def main(argv: list[str] | None = None) -> None:
     # If you want the ollama serve also under a sandbox profile, start it manually with
     # a working profile + --no-auto-ollama, or pass launch_sandboxed in dev.
     do_sandbox = args.sandbox or (sys.platform == "darwin")
-    already_sandboxed = os.environ.get("LATHE_SANDBOXED") == "1"
 
     if do_sandbox and sys.platform == "darwin" and not already_sandboxed:
         # Prepare a private unix socket path for the controlled ollama and tell the
@@ -174,6 +184,10 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"[warn] Could not auto-start ollama (unix socket) before sandbox: {e}")
                 print("Continuing; you may need --no-auto-ollama and a manually started server")
                 print("on a unix socket (e.g. OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve).")
+                # Still configure the client (inner) to use this uds. The generate will
+                # fail with a connection error, but at least we don't hit the early
+                # "no backend" false positive, and the error message will guide the user.
+                os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
 
         # Ensure PYTHONPATH for src/ layout in the re-exec'ed -m lathe.skeleton under sandbox.
         current_pp = os.environ.get("PYTHONPATH", "")
@@ -185,6 +199,13 @@ def main(argv: list[str] | None = None) -> None:
         orig = list(argv) if argv is not None else sys.argv[1:]
         filtered = [a for a in orig if a != "--sandbox"]
         filtered = [a for a in filtered if a != "--airgapped"]
+        # Pass the *decided* backend and model explicitly so the inner (sandboxed)
+        # process uses them directly instead of re-running detect_available_backend()
+        # (which would fail to see anything because the profile blocks TCP probes).
+        if "--backend" not in " ".join(filtered):
+            filtered += ["--backend", backend]
+        if "--model" not in " ".join(filtered):
+            filtered += ["--model", model]
         profile = get_sandbox_profile()
         cmd = [
             "sandbox-exec",
