@@ -149,8 +149,9 @@ def main(argv: list[str] | None = None) -> None:
         print("      ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B # DavidAU Dark MOE")
         print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
         print("  - Use --backend mlx (if available) or a .gguf")
+        print("Run commands ONE LINE AT A TIME. Do not paste multi-line blocks (zsh paste artifacts and comments can cause make to see bad target like '#').")
         # Exit 0 so that shells with `set -e` do not exit, and terminals that close tabs on non-zero process exit do not close the session.
-        # This is now a core maxim: NEVER kill the user's terminal on expected "user error" messages.
+        # This is now a core maxim: NEVER kill the user's terminal session on expected "user error" messages.
         sys.exit(0)
 
     print(f">>> lathe new | backend={backend} model={model}")
