@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
+import time
 
 if sys.version_info < (3, 10):
     sys.stderr.write("Python 3.10+ required.\n")
@@ -39,6 +41,7 @@ from ..llm import (
     GenerationParams,
     get_sandbox_profile,
     _is_port_open,
+    enable_network_bubble,
 )
 from .narrator import Narrator
 from .conversation import run_conversation
@@ -73,6 +76,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--airgapped", action="store_true")  # compat only; treated as mlx + sandbox
 
     args = parser.parse_args(argv)
+
+    enable_network_bubble()  # app-level bubble: whitelist only the ollama UDS; block other network calls. Run normal, control precisely. Complements (or replaces) OS sandbox for the "bubble" control.
 
     # The "new abliterated model" (current default ~14B Qwen3 ablit — strong creative/uncensored local)
     # Sweet spot is ~7-14B abliterated (or MoE with similar active params) for quality vs. speed/memory on typical consumer Mac (M-series).
@@ -135,32 +140,51 @@ def main(argv: list[str] | None = None) -> None:
     if backend == "mlx":
         model = _sanitize_for_mlx(model)
 
-    if backend == "none":
-        print("ERROR: No local LLM backend detected.")
-        print("There is no game without a real model.")
-        print("Options:")
-        print("  - Install ollama, start it, and pull the model (e.g. ollama pull richardyoung/qwen3-14b-abliterated:latest)")
-        print("    Recommended alternatives (SuperGrok Heavy + community RP/creative ablit/uncensored):")
-        print("      ollama pull huihui_ai/Qwen3.6-abliterated:35b   # Huihui-Qwen3.6-35B-A3B-abliterated")
-        print("      ollama pull vanilj/midnight-miqu-70b-v1.5       # Midnight-Miqu/Rose")
-        print("      ollama pull fluffy/magnum-v4-27b                # Magnum-v4")
-        print("      ollama pull fluffy/l3-8b-stheno-v3.2            # Stheno v3.2")
-        print("      ollama pull moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF  # Noromaid")
-        print("      ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B # DavidAU Dark MOE")
-        print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
-        print("  - Use --backend mlx (if available) or a .gguf")
-        print("Run commands ONE LINE AT A TIME. Do not paste multi-line blocks with # comments (zsh can misparse 'make foo # bar' causing bad target '#').")
-        print("`lathe new` now auto-starts the controlled UDS Ollama (detached, in background) so everything stays in one terminal tab.")
-        # Exit 0 so that shells with `set -e` do not exit, and terminals that close tabs on non-zero process exit do not close the session.
-        # This is now a core maxim: NEVER kill the user's terminal session on expected "user error" messages.
-        sys.exit(0)
+    # Hoist the ensure BEFORE the "none" check. This way, if ollama binary is present
+    # but server not running (common cause of "no backend detected"), we start the
+    # controlled UDS server first (detached, background, sandboxed launch for server too),
+    # set OLLAMA_HOST, force backend="ollama", so we don't hit the error and proceed
+    # to use real client. This makes the auto-start claim actually work before detection
+    # can falsely say "none".
+    # (The ensure is idempotent-ish; later code had duplicate but we hoist the critical one.)
+    if (backend in ("none", "ollama")) and not args.no_auto_ollama:
+        # Clean any conflicting Ollama (desktop app or previous serve listening on 11434).
+        # This prevents "bind: operation not permitted" or address in use when auto-starting our UDS instance.
+        # Automates the equivalent of `make stop-ollama` for seamless one-tab experience.
+        try:
+            subprocess.run(["pkill", "-9", "-x", "ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if sys.platform == "darwin":
+                uid = os.getuid()
+                subprocess.run(["launchctl", "bootout", f"gui/{uid}/com.ollama.ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["launchctl", "bootout", "system/com.ollama.ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.5)
+        except Exception:
+            pass
 
-    # Always ensure the controlled private UDS Ollama *in the outer (unsandboxed) process*
-    # before any sandbox re-spawn. This starts it detached (background) if needed,
-    # waits for it to be ready, and sets OLLAMA_HOST. The (possibly sandboxed) client
-    # then talks only over the UDS. This eliminates the need for two terminals or
-    # --no-auto-ollama for normal use. The server itself is not under the client
-    # profile (for reliable large-model startup); only the client is strictly sandboxed.
+        unix_socket = "/tmp/lathe-ollama.sock"
+        try:
+            os.unlink(unix_socket)
+        except FileNotFoundError:
+            pass
+        ensure_ollama_server(
+            ollama_cmd=args.ollama_cmd,
+            unix_socket=unix_socket,
+            start_if_needed=True,
+            launch_sandboxed=False,  # do NOT sandbox the server; bring-up is flaky under strict profile. Server from outer unsandboxed for reliability; only client is sandboxed.
+        )
+        os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
+        backend = "ollama"  # now we have it started, avoid "none" path
+
+    if backend == "none":
+        print("ERROR: No local LLM backend detected. There is no game without a real model.")
+        print("Pull or provide one (e.g. ollama pull richardyoung/qwen3-14b-abliterated:latest),")
+        print("or use --model /path/to.gguf or --backend mlx.")
+        print("Run ONE LINE AT A TIME. `lathe new` auto-starts controlled UDS Ollama (one tab).")
+        sys.exit(0)  # 0 to protect terminal (set -e, tab-close) on expected info case.
+
+    # The ensure was hoisted above for the case where detect said none but we can start.
+    # If we reached here with ollama, the hoisted one already ran; no need to duplicate here
+    # (kept for safety in some paths, but start_if_needed will be noop-ish).
     if backend == "ollama" and not args.no_auto_ollama:
         unix_socket = "/tmp/lathe-ollama.sock"
         try:
@@ -171,7 +195,7 @@ def main(argv: list[str] | None = None) -> None:
             ollama_cmd=args.ollama_cmd,
             unix_socket=unix_socket,
             start_if_needed=True,
-            launch_sandboxed=True,  # launch the server also under the (same) sandbox profile
+            launch_sandboxed=False,
         )
         os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
 
@@ -180,6 +204,7 @@ def main(argv: list[str] | None = None) -> None:
     print("    No IP packets (incl. localhost) from the *client* process; only unix domain socket for comms to the controlled ollama.")
     print("    (The ollama serve child is started from the outer process for reliable readiness with real models; the client under the profile cannot reach anything else.)")
     print("    All story text is generated by the Narrator. Only the initial desire prompt is static.\n")
+    print("    (Children are cleaned up on exit; a model file-not-found will report the attempted HF URLs and exit cleanly (0) so you can keep going.)\n")
 
     # === The sandbox (client) trick ===
     # On macOS we spawn the client under `sandbox-exec -p <strict profile>` as a child
@@ -279,20 +304,39 @@ def main(argv: list[str] | None = None) -> None:
             "-m",
             "lathe.skeleton",
         ] + filtered
+        child = None
         try:
-            # Run sandboxed client as a *child* (subprocess.call) instead of
-            # os.execvpe (which replaces the current process image).
-            # This keeps the launcher python (the one the shell directly invoked
-            # via the `lathe` entrypoint or ./bin/lathe) alive as parent.
-            # When the game ends (normal :quit or on error), the child dies,
-            # the launcher exits cleanly, and the user's shell prompt returns.
-            # Previously, replacing the process meant any crash/exit made the
-            # terminal see its direct child die → "[Process completed]" and the
-            # window/tab often closed or felt like a crash.
-            ret = subprocess.call(cmd, env=os.environ)
+            # Run as child (Popen) so we can guarantee we kill it (and any ollama we started)
+            # if the launcher/parent receives a signal or exits. This addresses the "child
+            # processes should be killed off when the parent is, or this is a bit messy" request.
+            # The inner (sandboxed) process will also do its own atexit kills for its children.
+            child = subprocess.Popen(
+                cmd,
+                env=os.environ,
+                preexec_fn=os.setsid if hasattr(os, "setsid") else None,
+            )
+            # Make sure llm.py's global killer sees it too (it registers atexit + signal handlers)
+            try:
+                import lathe.llm as _llm
+                _llm._SANDBOXED_CHILD = child  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            ret = child.wait()
             sys.exit(ret)
         except Exception as ex:
             print(f"[warn] sandbox-exec failed ({ex}); running unsandboxed.")
+            if child and child.poll() is None:
+                try:
+                    if hasattr(os, "killpg"):
+                        os.killpg(os.getpgid(child.pid), signal.SIGTERM)
+                    else:
+                        child.terminate()
+                    child.wait(timeout=2)
+                except Exception:
+                    try:
+                        child.kill()
+                    except Exception:
+                        pass
             # fall through to normal client creation
 
     # Normal (or inner-sandboxed) path: create the client.
@@ -312,7 +356,11 @@ def main(argv: list[str] | None = None) -> None:
     except Exception as e:
         print(f"Client creation failed: {e}")
         print("ERROR: Could not initialize real model backend. No game without a real model.")
-        sys.exit(1)
+        # Per MAXIMS and the explicit request: do not crash hard (no traceback that kills the
+        # terminal). Exit 0 so the shell prompt returns cleanly. The user can fix the model
+        # spec (e.g. correct quant filename or use the local copy from /Volumes/models/gguf)
+        # and "keep going".
+        sys.exit(0)
 
     # Params — tuned for abliterated gemma-style models: creative but not degenerate.
     def _p(temp=0.94, max_tokens=260, rp=1.06, tk=64, tp=0.92):

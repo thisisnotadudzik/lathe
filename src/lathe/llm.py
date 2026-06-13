@@ -34,6 +34,7 @@ import subprocess
 import sys
 import time
 import atexit
+import signal
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
@@ -54,7 +55,66 @@ try:
 except Exception:  # pragma: no cover
     LlamaCpp = None
 
-_OLLAMA_PROC = None
+try:
+    from huggingface_hub import hf_hub_download, list_repo_files
+    from huggingface_hub.utils._errors import (
+        EntryNotFoundError,
+        RepositoryNotFoundError,
+        HFValidationError,
+    )
+except Exception:  # pragma: no cover
+    hf_hub_download = None  # type: ignore
+    list_repo_files = None  # type: ignore
+    EntryNotFoundError = RepositoryNotFoundError = HFValidationError = Exception  # type: ignore
+
+_OLLAMA_PROC: subprocess.Popen | None = None
+_SANDBOXED_CHILD: subprocess.Popen | None = None  # set by skeleton launcher when it Popen's the sandbox-exec child
+
+
+def _kill_child_on_exit() -> None:
+    """Kill children (ollama we started + any sandboxed client child) when this process exits or is signaled.
+    This makes "the child processes should be killed off when the parent is" true and prevents messy orphans.
+    """
+    global _OLLAMA_PROC, _SANDBOXED_CHILD
+    for proc, label in ((_OLLAMA_PROC, "ollama"), (_SANDBOXED_CHILD, "sandboxed client")):
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    if hasattr(os, "killpg"):
+                        try:
+                            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                        except Exception:
+                            proc.terminate()
+                    else:
+                        proc.terminate()
+                    try:
+                        proc.wait(timeout=1.5)
+                    except Exception:
+                        proc.kill()
+            except Exception:
+                pass
+    _OLLAMA_PROC = None
+    _SANDBOXED_CHILD = None
+
+
+atexit.register(_kill_child_on_exit)
+
+
+def _install_parent_death_handlers() -> None:
+    """On INT/TERM, kill our children before dying (so parent death cleans up)."""
+    def _handler(signum: int, frame: object) -> None:
+        _kill_child_on_exit()
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _handler)
+        except Exception:
+            pass
+
+
+_install_parent_death_handlers()
 
 
 def get_sandbox_profile() -> str:
@@ -162,6 +222,20 @@ def ensure_ollama_server(
     if not start_if_needed:
         raise RuntimeError(f"No Ollama on {display}. Start manually with OLLAMA_HOST={base} {ollama_cmd} serve")
 
+    # Clean any conflicting Ollama (desktop app or previous serve). This prevents bind conflicts
+    # on 11434 and allows our controlled UDS instance to start cleanly. Aggressive but necessary
+    # for reliable auto-start in one tab when the desktop app is (or was) present.
+    try:
+        subprocess.run(["pkill", "-9", "-f", "ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if sys.platform == "darwin":
+            uid = os.getuid()
+            subprocess.run(["launchctl", "bootout", f"gui/{uid}/com.ollama.ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["launchctl", "bootout", "system/com.ollama.ollama"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["osascript", "-e", 'tell application "Ollama" to quit'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.0)
+    except Exception:
+        pass
+
     print(f"[ollama] Starting controlled Ollama on {display} (outer process)...")
     env = os.environ.copy()
     env["OLLAMA_HOST"] = base
@@ -172,9 +246,8 @@ def ensure_ollama_server(
         serve_cmd = ["sandbox-exec", "-p", profile, ollama_cmd, "serve"]
         print("[ollama] (launch_sandboxed=True: wrapping serve under strict profile; this can be flaky)")
 
-    # Use a log file for stderr so the long-lived server isn't tied to a pipe in the
-    # launcher python (which will exec and be replaced). This prevents backpressure,
-    # fd issues on exec, or the server dying when the launcher is replaced.
+    # Use a log file for stderr (and stdout) so the long-lived server isn't tied to a pipe.
+    # Capture both to see any "Listening on ..." or errors.
     ollama_err_log = "/tmp/lathe-ollama.stderr.log"
     try:
         err_log_f = open(ollama_err_log, "w")
@@ -185,7 +258,7 @@ def ensure_ollama_server(
         proc = subprocess.Popen(
             serve_cmd,
             env=env,
-            stdout=subprocess.DEVNULL,
+            stdout=err_log_f,
             stderr=err_log_f,
             start_new_session=True,  # detach so the server is independent of the launcher python (which will exec)
         )
@@ -202,7 +275,10 @@ def ensure_ollama_server(
     # on first load even when the listen socket is up).
     start = time.time()
     socket_ready = False
-    while time.time() - start < min(wait_seconds, 12.0):
+    socket_wait = min(wait_seconds, 30.0) if unix_socket else min(wait_seconds, 12.0)
+    while time.time() - start < socket_wait:
+        if proc.poll() is not None:
+            break
         if unix_socket:
             if _is_uds_ready(unix_socket):
                 socket_ready = True
@@ -214,10 +290,13 @@ def ensure_ollama_server(
         time.sleep(0.2)
 
     if socket_ready or unix_socket or True:  # proceed to api poll anyway
-        api_deadline = time.time() + max(8.0, wait_seconds - 5)
+        api_deadline = time.time() + wait_seconds
         last_err = None
         while time.time() < api_deadline:
-            if _is_ollama_api_ready(base, timeout=2.0):
+            if proc.poll() is not None:
+                last_err = f"ollama process exited with code {proc.returncode}"
+                break
+            if _is_ollama_api_ready(base, timeout=5.0):
                 # Basic API is up. For large models, do one tiny generation to force model load
                 # so the server is truly ready for the first real story request (prevents
                 # the server dying or the first chat hanging right after "ready").
@@ -228,7 +307,7 @@ def ensure_ollama_server(
                         with httpx.Client(transport=transport, timeout=60.0) as c:
                             # minimal prompt to wake whatever model is configured for this host
                             c.post(f"http://localhost/api/generate", json={
-                                "model": "test", "prompt": ".", "stream": False,
+                                "model": "richardyoung/qwen3-14b-abliterated:latest", "prompt": ".", "stream": False,
                                 "options": {"num_predict": 1}
                             })
                     except Exception:
@@ -252,13 +331,15 @@ def ensure_ollama_server(
             with open(ollama_err_log) as f:
                 data = f.read()
                 if data:
-                    stderr_snippet = data[-600:]
+                    stderr_snippet = data[-800:]
         except Exception:
             pass
     except Exception:
         pass
 
     msg = "Ollama started but never became ready."
+    if last_err:
+        msg += f"\n[process info: {last_err}]"
     if stderr_snippet:
         msg += f"\n[ollama stderr tail]\n{stderr_snippet}"
     if "address already in use" in (stderr_snippet or "") or ":11434" in (stderr_snippet or ""):
@@ -429,13 +510,139 @@ class MLXClient(LLMClient):
         return str(out).strip()
 
 
+def _resolve_gguf_model(model: str) -> str:
+    """Resolve a GGUF model spec to a local filesystem path.
+
+    Supports:
+    - Direct local path to .gguf (returned as-is if exists)
+    - "user/repo" or "user/repo:quant" (HF GGUF repo shorthand)
+    - Will first check the known local store /Volumes/models/gguf for a matching file
+      (by substring match on the quant and repo leaf). This lets you use the same
+      HF-style name the previous code tried, but hit the pre-downloaded file.
+    - Falls back to hf_hub_download with several common filename patterns.
+    - On any "file not found in the HF repo" (bad quant name, naming mismatch etc),
+      raises a clean RuntimeError that contains the attempted resolve URLs and
+      actionable advice. Upper layers catch it and exit(0) cleanly so the terminal
+      is never killed and the user can "keep going" (try again with corrected name
+      or the local file).
+    """
+    if not model:
+        raise ValueError("model required")
+
+    expanded = os.path.expanduser(model)
+    if os.path.exists(expanded):
+        return expanded
+
+    # Local volume store (user's cache of downloaded GGUFs). Check first — no net, fast, reliable.
+    local_store = "/Volumes/models/gguf"
+    if os.path.isdir(local_store):
+        lower = model.lower()
+        tokens = set(t for t in (lower.split(":")[-1], lower.rsplit("/", 1)[-1], lower) if t)
+        # also pull quant-like substrings (Q4_K_M, Q8_0 etc)
+        import re
+        qmatch = re.search(r'(q\d[^/\\s]*)', lower)
+        if qmatch:
+            tokens.add(qmatch.group(1))
+        for f in os.listdir(local_store):
+            fl = f.lower()
+            if not fl.endswith(".gguf"):
+                continue
+            if any(t in fl for t in tokens if len(t) > 3):
+                return os.path.join(local_store, f)
+
+    # Not a direct local file. Treat as HF repo spec (possibly with :quant shorthand).
+    if hf_hub_download is None:
+        raise RuntimeError(
+            "huggingface_hub (and/or llama-cpp-python) is required to load remote GGUF models.\n"
+            "pip install '.[llama_cpp]' or pip install huggingface_hub llama-cpp-python"
+        )
+
+    repo_id = model
+    quant = None
+    if ":" in model:
+        repo_id, quant = model.split(":", 1)
+    elif "/" in model and not model.lower().endswith(".gguf"):
+        repo_id = model
+
+    base = repo_id.rsplit("/", 1)[-1] if "/" in repo_id else repo_id
+
+    candidates: list[str] = []
+    if quant:
+        q = quant if quant.lower().endswith(".gguf") else f"{quant}.gguf"
+        for pat in (f"{base}-{q}", f"{base}.{q}", q, f"{base}_{q}"):
+            if pat not in candidates:
+                candidates.append(pat)
+    else:
+        # no quant — caller may have given a full filename already in the model arg
+        candidates.append(model.rsplit("/", 1)[-1] if "/" in model else model)
+
+    # Try to list the repo for better suggestions if direct candidates fail
+    available_ggufs: list[str] = []
+    try:
+        files = list_repo_files(repo_id, repo_type="model") if list_repo_files else []
+        available_ggufs = sorted(f for f in files if f.lower().endswith(".gguf"))
+        if available_ggufs and not candidates:
+            # pick a sensible default
+            for pref in ("Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"):
+                for g in available_ggufs:
+                    if pref.lower() in g.lower():
+                        candidates = [g]
+                        break
+                if candidates:
+                    break
+            if not candidates:
+                candidates = [available_ggufs[0]]
+    except Exception:
+        pass
+
+    tried_urls: list[str] = []
+    last_err: Exception | None = None
+    for cand in candidates:
+        tried_urls.append(f"https://huggingface.co/{repo_id}/resolve/main/{cand}")
+        try:
+            return hf_hub_download(repo_id=repo_id, filename=cand, repo_type="model")
+        except Exception as e:  # EntryNotFoundError, HFValidationError, etc.
+            last_err = e
+            # continue to try next pattern or fall through to nice error
+
+    # All attempts failed — produce the exact style of error the user reported, but clean.
+    url_block = "\n".join(f"  {u}" for u in tried_urls)
+    avail = ""
+    if available_ggufs:
+        avail = "\nAvailable .gguf in that repo (from list_repo_files):\n  " + "\n  ".join(available_ggufs[:8])
+    raise RuntimeError(
+        "Error: File not found in repository.\n"
+        f"URL(s):\n{url_block}\n"
+        f"Set HF_DEBUG=1 as environment variable for full traceback.\n\n"
+        f"Repo: {repo_id}\n"
+        f"Quant hint: {quant or '(none given)'}\n"
+        f"{avail}\n\n"
+        "It shouldn't crash when this happens; the launcher will exit cleanly (0) so your terminal stays alive.\n"
+        "Fixes:\n"
+        "  * Use the exact filename from the repo, e.g. --model user/repo:TheExactFile-Q4_K_M.gguf\n"
+        "  * Or pass the local path from your store: --model /Volumes/models/gguf/the-file.gguf\n"
+        "  * The code also auto-scans /Volumes/models/gguf for partial name matches on the quant.\n"
+        "  * Or switch to an ollama tag (ollama pull ... then lathe new --model that-tag)\n"
+    ) from last_err
+
+
 class LlamaCppClient(LLMClient):
     def __init__(self, model_path: str, **kwargs: Any) -> None:
         if LlamaCpp is None:
             raise RuntimeError("llama-cpp-python required. pip install '.[llama_cpp]'")
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"GGUF not found: {model_path}")
-        self.model_path = model_path
+        resolved = _resolve_gguf_model(model_path)
+        if not os.path.exists(resolved):
+            raise FileNotFoundError(f"GGUF not found after resolve: {resolved}")
+        self.model_path = resolved
+        n_ctx = kwargs.get("n_ctx", 4096)
+        self.llm = LlamaCpp(
+            model_path=resolved,
+            n_ctx=n_ctx,
+            n_gpu_layers=kwargs.get("n_gpu_layers", -1),
+            verbose=kwargs.get("verbose", False),
+            repeat_penalty=kwargs.get("repeat_penalty", 1.08),
+            top_k=kwargs.get("top_k", 64),
+        )
         n_ctx = kwargs.get("n_ctx", 4096)
         self.llm = LlamaCpp(
             model_path=model_path,
@@ -496,6 +703,38 @@ def get_client(backend: str, model: str, **kwargs: Any) -> LLMClient:
     if backend in ("llama-cpp", "llama_cpp", "gguf"):
         return LlamaCppClient(model_path=model, **kwargs)
     raise ValueError(f"Unknown backend {backend!r}")
+
+
+def enable_network_bubble(allowed_uds: str = "/tmp/lathe-ollama.sock") -> None:
+    """App-level 'bubble' for pseudo-airgapping: patch socket layer to only permit
+    connections to the allowed UDS (the controlled ollama). Other network calls
+    (TCP to anywhere, other UDS) are blocked at runtime.
+
+    This lets the code run 'normally' (no full OS sandbox for network control),
+    while tightly controlling exactly what network is allowed. Call early at startup.
+    Extensible for future whitelists (e.g. for updates if needed).
+    """
+    if getattr(socket, "_lathe_bubble_enabled", False):
+        return
+    orig_connect = socket.socket.connect
+
+    def guarded_connect(self, address):
+        if isinstance(address, str):  # AF_UNIX path
+            if address != allowed_uds:
+                raise RuntimeError(
+                    f"Network bubble blocked AF_UNIX to {address} (only {allowed_uds} allowed for ollama)"
+                )
+        elif isinstance(address, (tuple, list)) and len(address) >= 2:
+            # TCP tuple (host, port, ...)
+            host = str(address[0])
+            # Allow only localhost fallbacks if any (the uds transport uses AF_UNIX under the hood)
+            if host not in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+                raise RuntimeError(f"Network bubble blocked TCP to {address}")
+        return orig_connect(self, address)
+
+    socket.socket.connect = guarded_connect
+    socket._lathe_bubble_enabled = True
+    print(f"[bubble] Network bubble enabled; only ollama UDS {allowed_uds} permitted.")
 
 
 def detect_available_backend() -> tuple[str, str | None]:

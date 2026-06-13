@@ -86,6 +86,7 @@ class Conversation:
         print("\n(The new story begins with one concrete wish from you.)\n")
         print("Describe something you want to occur in the story.")
         print("Be as specific and concrete as you like (an object, an event, a meeting, a change...).\n")
+        print("Special commands at any time: :quit  :status  :log\n")
         while True:
             try:
                 raw = input("> ").strip()
@@ -95,6 +96,9 @@ class Conversation:
             if raw:
                 if raw.lower() in (":q", ":quit", "quit", "exit"):
                     return "__QUIT__"
+                if raw.lower() in (":status", ":desire"):
+                    print(f"[Your desire that will shape the story: {self.transcript.desire or raw}]")
+                    continue
                 self.transcript.set_desire(raw)
                 return raw
             print("(Please describe something concrete you want to happen.)")
