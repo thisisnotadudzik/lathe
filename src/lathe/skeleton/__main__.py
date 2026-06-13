@@ -73,7 +73,11 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
 
-    # The "new abliterated model"
+    # The "new abliterated model" (current default ~14B Qwen3 ablit — strong creative/uncensored local)
+    # Sweet spot is ~7-14B abliterated for quality vs. speed/memory on typical consumer Mac (M-series).
+    # Other good options at similar scale (user can pass --model):
+    #   huihui-ai/gemma-2-9b-abliterated   (Gemma-2 9B ablit — often excellent and snappier)
+    #   ibm-granite/granite-3.1-8b-instruct or community Granite "heretic"/ablit 8B forks
     DEFAULT_OLLAMA = "richardyoung/qwen3-14b-abliterated:latest"
     DEFAULT_MLX = "mlx-community/Llama-3.2-3B-Instruct-4bit"
 
@@ -130,6 +134,9 @@ def main(argv: list[str] | None = None) -> None:
         print("There is no game without a real model.")
         print("Options:")
         print("  - Install ollama, start it, and pull the model (e.g. ollama pull richardyoung/qwen3-14b-abliterated:latest)")
+        print("    Sweet-spot comparables (roughly 8-14B abliterated, good quality/speed balance):")
+        print("      ollama pull huihui-ai/gemma-2-9b-abliterated          # ~9B Gemma-2 ablit (fast, creative)")
+        print("      ollama pull ibm-granite/granite-3.1-8b-instruct       # 8B Granite (or community 'heretic' ablit forks)")
         print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
         print("  - Use --backend mlx (if available) or a .gguf")
         sys.exit(1)
@@ -195,6 +202,8 @@ def main(argv: list[str] | None = None) -> None:
                 # fail with a connection error, but at least we don't hit the early
                 # "no backend" false positive, and the error message will guide the user.
                 os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
+            else:
+                print("[ollama] Private uds server started/verified from outer launcher (sandboxed client will connect to it).")
 
         # Ensure PYTHONPATH for src/ layout in the re-exec'ed -m lathe.skeleton under sandbox.
         current_pp = os.environ.get("PYTHONPATH", "")
@@ -272,7 +281,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.debug or os.environ.get("LATHE_DEBUG"):
         print(f"params: temp={narrator_params.temperature} rp={narrator_params.repeat_penalty} top_p={narrator_params.top_p} top_k={narrator_params.top_k}")
 
-    run_conversation(narrator, log_prompts=args.log_prompts)
+    try:
+        run_conversation(narrator, log_prompts=args.log_prompts)
+    except RuntimeError as e:
+        # Expected failure (e.g. ollama uds not reachable because server died or user needs to start manually).
+        # Print the already-helpful message from llm.py without dumping the full internal traceback to the user.
+        # The launcher will still exit cleanly (shell prompt returns).
+        print(f"\n{e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

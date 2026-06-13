@@ -83,6 +83,15 @@ PYTHONPATH=src python -m lathe new
 
 For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated.gguf` or let detection pick; sandbox still applies where helpful.
 
+### Model choices (sweet spot)
+Current default: `richardyoung/qwen3-14b-abliterated:latest` (14B abliterated Qwen3 — excellent creative/uncensored local performance).
+
+Roughly comparable "sweet spot" options (8-14B class abliterated, good quality vs. speed/memory on M-series Macs):
+- `huihui-ai/gemma-2-9b-abliterated` (Gemma-2 9B ablit — often snappier, very close in story quality)
+- IBM Granite "heretic"/ablit builds around 8B, e.g. community forks of `ibm-granite/granite-3.1-8b-instruct`
+
+Just pass `--model <that-tag>` (after `ollama pull ...`). The 14B Qwen3 remains the default. Larger (27B+) or tiny models will work but shift the speed/quality trade-off.
+
 ### Using .gguf models (llama-cpp backend)
 
 For fully offline / strict no-network operation with a local GGUF file (e.g. an abliterated Gemma or Qwen quant):

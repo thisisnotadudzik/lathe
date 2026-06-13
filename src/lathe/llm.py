@@ -126,7 +126,7 @@ def ensure_ollama_server(
     host: str = "127.0.0.1",
     port: int = 11436,
     start_if_needed: bool = True,
-    wait_seconds: float = 45.0,
+    wait_seconds: float = 90.0,  # generous for 14B-class models on first load after start
     unix_socket: str | None = None,
     launch_sandboxed: bool = False,
 ) -> subprocess.Popen | None:
@@ -218,6 +218,22 @@ def ensure_ollama_server(
         last_err = None
         while time.time() < api_deadline:
             if _is_ollama_api_ready(base, timeout=2.0):
+                # Basic API is up. For large models, do one tiny generation to force model load
+                # so the server is truly ready for the first real story request (prevents
+                # the server dying or the first chat hanging right after "ready").
+                if httpx is not None:
+                    try:
+                        uds = base.replace("unix://", "") if base.startswith("unix://") else None
+                        transport = httpx.HTTPTransport(uds=uds) if uds else None
+                        with httpx.Client(transport=transport, timeout=60.0) as c:
+                            # minimal prompt to wake whatever model is configured for this host
+                            c.post(f"http://localhost/api/generate", json={
+                                "model": "test", "prompt": ".", "stream": False,
+                                "options": {"num_predict": 1}
+                            })
+                    except Exception:
+                        pass  # non-fatal; the real request will give a clear error if the model isn't ready
+
                 print(f"[ollama] Controlled Ollama ready on {display}.")
                 _OLLAMA_PROC = proc
                 atexit.register(_cleanup_ollama)
@@ -366,7 +382,14 @@ class OllamaClient(LLMClient):
                         f"Failed talking to Ollama at {self.base_url} for model {self.model}.\n"
                         "This is under strict sandbox (no-network). Communication is only via unix socket to the controlled ollama (started outer, also under no-network).\n"
                         "No IP packets (including localhost) are possible from client or ollama process.\n"
-                        f"Error: {e}"
+                        f"Error: {e}\n\n"
+                        "Common on mac when your main Ollama desktop app is running on port 11434.\n"
+                        "Try: quit the Ollama app, or manually start the private server in another terminal:\n"
+                        f"  OLLAMA_HOST={self.base_url} ollama serve\n"
+                        "Then re-run with: lathe new --no-auto-ollama\n\n"
+                        "Sweet-spot ~8-14B abliterated alternatives (similar capability, sometimes faster):\n"
+                        "  ollama pull huihui-ai/gemma-2-9b-abliterated\n"
+                        "  ollama pull ibm-granite/granite-3.1-8b-instruct   (or community Granite 'heretic' ablit builds)"
                     ) from e
 
 
