@@ -424,12 +424,11 @@ def detect_available_backend() -> tuple[str, str | None]:
 
 
 class MockClient(LLMClient):
-    """Dependency-free mock for integration tests and fast dev runs.
+    """Dependency-free mock *only* for integration tests.
 
-    Tries to produce plausible narrator-style output and to echo the desire
-    string (extracted from the prompt) when it can spot it (so tests that
-    exercise the "desire honored in opening" path pass without a real model).
-    No game fiction content is hardcoded.
+    Never used in normal `lathe new` runs — the CLI will crash if no real
+    backend (ollama / mlx / llama-cpp .gguf) can be initialized.
+    Tests explicitly construct MockClient to exercise the flow without a model.
     """
 
     def __init__(self, name: str = "mock-narrator") -> None:

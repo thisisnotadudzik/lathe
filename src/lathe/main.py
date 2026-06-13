@@ -2,11 +2,12 @@
 """Lathe top-level entry.
 
 `lathe` or `lathe new` starts the minimal player + Narrator game using the
-new abliterated model in sandboxed mode (localhost-only Seatbelt profile on mac).
+new abliterated model in sandboxed mode (strict no-network on mac).
 
 This is deliberately the entire product for now: one prompt to the player,
 Narrator generates the two-paragraph opening (desire respected by paragraph 2),
 then direct turns. All subsequent content 100% AI-generated.
+There is no mock fallback — the game requires a real model backend.
 
 Version control is live in the repo. Integration tests live in tests/.
 """
@@ -27,7 +28,7 @@ from .skeleton.__main__ import main as skeleton_main
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="lathe",
-        description="Lathe — minimal local narrator game. Player names a concrete desire; Narrator opens with two AI paragraphs that honor it. Sandboxed by default on macOS for zero external packet leakage. Uses the strong abliterated model.",
+        description="Lathe — minimal local narrator game. Player names a concrete desire; Narrator opens with two AI paragraphs that honor it. Sandboxed by default on macOS (strict no-network: no packets at all from client or ollama process). Requires a real model — no mock fallback.",
     )
     parser.add_argument(
         "--version",
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> None:
     new_parser = subparsers.add_parser(
         "new",
         help="Start a fresh story (the default action).",
-        description="Prompts once for a concrete desire. Narrator (abliterated model) produces two paragraphs. Second paragraph makes the desire present in a vivid scene. Subsequent input continues the story directly. Sandboxed mode on mac (localhost-only profile).",
+        description="Prompts once for a concrete desire. Narrator (abliterated model) produces two paragraphs. Second paragraph makes the desire present in a vivid scene. Subsequent input continues the story directly. Sandboxed with strict no-network on mac (no packets at all from client or ollama).",
     )
 
     # All the runtime flags are declared on "new" (and forwarded)
