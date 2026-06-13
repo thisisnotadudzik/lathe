@@ -45,7 +45,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Show version number and exit.",
     )
     parser.add_argument("--backend", choices=["ollama", "mlx", "llama-cpp"], default=None)
-    parser.add_argument("--model", default=None)
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Model for the Narrator. Can be an Ollama tag, MLX model ref, or path to a .gguf file (auto-selects llama-cpp backend).",
+    )
     parser.add_argument("--log-prompts", action="store_true")
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--temperature", type=float, default=None)

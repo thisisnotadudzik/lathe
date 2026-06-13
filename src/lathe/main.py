@@ -49,7 +49,11 @@ def main(argv: list[str] | None = None) -> None:
 
     # All the runtime flags are declared on "new" (and forwarded)
     new_parser.add_argument("--backend", choices=["ollama", "mlx", "llama-cpp"], default=None)
-    new_parser.add_argument("--model", default=None, help="Model for the Narrator (default set in skeleton to a strong abliterated checkpoint)")
+    new_parser.add_argument(
+        "--model",
+        default=None,
+        help="Model for the Narrator. Can be Ollama tag, MLX ref, or .gguf path (auto-uses llama-cpp).",
+    )
     new_parser.add_argument("--log-prompts", action="store_true")
     new_parser.add_argument("--debug", action="store_true")
     new_parser.add_argument("--temperature", type=float, default=None)

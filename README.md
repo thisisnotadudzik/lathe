@@ -47,6 +47,23 @@ PYTHONPATH=src python -m lathe new
 
 For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated.gguf` or let detection pick; sandbox still applies where helpful.
 
+### Using .gguf models (llama-cpp backend)
+
+For fully offline / strict no-network operation with a local GGUF file (e.g. an abliterated Gemma or Qwen quant):
+
+```bash
+# One-time: install the extra
+python3 -m pip install -e '.[llama_cpp]'
+
+# Run with any .gguf (auto-selects backend=llama-cpp)
+lathe new --model /path/to/your-abliterated-model.gguf
+```
+
+- Requires the `llama-cpp-python` wheel (Metal on Apple Silicon for best perf).
+- The model runs in-process; no ollama server needed.
+- Combine with `--no-auto-ollama` (harmless) and the default strict sandbox on macOS.
+- Download abliterated GGUFs from Hugging Face (search for "abliterated" + "GGUF").
+
 The game is deliberately just the Narrator + player loop for now. No over-orchestration.
 
 ## Dev / test
