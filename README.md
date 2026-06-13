@@ -48,6 +48,41 @@ This works with or without direnv. With direnv it gives a direct activation for 
 
 The `./bin/lathe` wrapper is still available as a no-source alternative (`make update && ./bin/lathe new` or just `./bin/lathe new` after a previous update). `make run` collapses everything into a single command if you just want to play.
 
+**Making `lathe` work globally (from any directory):**
+Add the project's `bin/` directory to your PATH in `~/.zshrc` (the same way you added the `update` alias):
+```zsh
+export PATH="/full/path/to/the-lathe-of-heaven/bin:$PATH"
+```
+Then `source ~/.zshrc`. After that, plain `lathe` (and `lathe new`, `lathe --version`, etc.) will work from anywhere because `./bin/lathe` is found first. The wrapper handles locating and using the project's `.venv` automatically — you almost never need to `source .venv/bin/activate` yourself.
+
+The project never auto-edits your `~/.zshrc`. You add/remove these lines manually, just like the `update` alias. If you have multiple Lathe checkouts, the last one in PATH wins.
+
+**To make `lathe update` also re-activate the shell like your `update` alias (the cute side-channel):**
+Add this small wrapper function to your `~/.zshrc` (near your other Lathe lines):
+
+```zsh
+# Make 'lathe update' also re-activate the current shell.
+# 'lathe update' drops a tiny hint file (visible outside any sandbox).
+# This function "collects" it on the next 'lathe' invocation.
+lathe() {
+  if [[ "$1" = "update" ]]; then
+    command lathe "$@"
+    if [[ -f .venv/.lathe-needs-reload ]]; then
+      source "$(< .venv/.lathe-needs-reload)"
+      rm -f .venv/.lathe-needs-reload
+    fi
+  else
+    command lathe "$@"
+  fi
+}
+```
+
+Then `source ~/.zshrc`.
+
+Now typing `lathe update` will upgrade *and* re-activate the venv in your current shell (so the very next `lathe new` uses the fresh version, just like your `update` alias). The hint file is the "something dropped to be collected by a daemon" (the shell function). Harmless if you don't use the function.
+
+**The "update" alias**: If you add something like `alias update='source ./update'` to your `~/.zshrc` (as some users do for even shorter typing), that alias is **permanent** — it will be loaded for every new zsh session because it's in your rc file. The Lathe project itself never auto-edits `~/.zshrc`; you control the addition/removal manually. For it to work from any directory, use an absolute path in the alias (then `cd` into the project before running it if the script uses relative paths internally). Remove the line from `~/.zshrc` and re-source if you ever want to get rid of it.
+
 **No more terminal window crashes on game errors**: The game client is now spawned as a *child* of the `lathe` launcher process (instead of the old exec-replace that made the sandboxed python the direct child of your shell). When the game exits (normal :quit or on error like a model connection problem), the launcher exits cleanly and your shell prompt returns. You won't see "[Process completed]" or have the tab/window close just because the game had a fatal error.
 
 ### Even easier with direnv (set-and-forget — recommended)
@@ -86,11 +121,49 @@ For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated
 ### Model choices (sweet spot)
 Current default: `richardyoung/qwen3-14b-abliterated:latest` (14B abliterated Qwen3 — excellent creative/uncensored local performance).
 
-Roughly comparable "sweet spot" options (8-14B class abliterated, good quality vs. speed/memory on M-series Macs):
-- `huihui-ai/gemma-2-9b-abliterated` (Gemma-2 9B ablit — often snappier, very close in story quality)
-- IBM Granite "heretic"/ablit builds around 8B, e.g. community forks of `ibm-granite/granite-3.1-8b-instruct`
+Recommended alternatives for testing (SuperGrok Heavy suggestions + popular RP/creative abliterated/uncensored models):
+- `huihui_ai/Qwen3.6-abliterated:35b` (Huihui-Qwen3.6-35B-A3B-abliterated, large high-quality)
+- `vanilj/midnight-miqu-70b-v1.5` (Midnight-Miqu/Rose, strong storytelling/RP)
+- `fluffy/magnum-v4-27b` (Magnum-v4, reliable narrative)
+- `fluffy/l3-8b-stheno-v3.2` (Stheno v3.2, excellent for roleplay/narrative)
+- `moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF` (Noromaid variants, uncensored RP)
+- `dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B` (DavidAU Dark MOE uncensored collections)
 
-Just pass `--model <that-tag>` (after `ollama pull ...`). The 14B Qwen3 remains the default. Larger (27B+) or tiny models will work but shift the speed/quality trade-off.
+Also solid: `huihui-ai/gemma-2-9b-abliterated`, Granite 8B heretic/ablit forks.
+
+Just pass `--model <that-tag>` (after `ollama pull <tag>`). The 14B Qwen3 remains the default. Use --no-auto-ollama + manual UDS ollama serve if auto-start conflicts with your main Ollama. Larger models may be slower/heavier; smaller faster for testing the narrative flow.
+
+### Stopping Ollama from relaunching (macOS launch agents)
+Ollama often installs launch agents (plist files) that automatically restart the server on the default port 11434, even if you quit the app or kill processes. This is why "Ollama keeps relaunching" and you get "bind: address already in use" even with no desktop app.
+
+**Easiest (from the project):**
+```bash
+source ./update
+make stop-ollama
+```
+
+This:
+- Kills all ollama processes (`pkill`).
+- Unloads the common launch agents with `-w` (persistently disables until you re-load).
+- Prints how to check and re-enable later.
+
+**Manual equivalent (if no make):**
+```bash
+pkill -f ollama || true
+launchctl unload -w ~/Library/LaunchAgents/com.ollama.ollama.plist 2>/dev/null || true
+launchctl unload -w ~/Library/LaunchAgents/com.ollama.plist 2>/dev/null || true
+launchctl list | grep -i ollama   # verify none left
+```
+
+Then start your controlled server **in a separate terminal tab** (Cmd+T) so it can't affect your main shell:
+```bash
+OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve
+```
+
+To re-enable Ollama desktop later (after your Lathe session):
+```bash
+launchctl load ~/Library/LaunchAgents/com.ollama.ollama.plist
+```
 
 ### Using .gguf models (llama-cpp backend)
 

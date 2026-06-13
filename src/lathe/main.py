@@ -15,6 +15,7 @@ Version control is live in the repo. Integration tests live in tests/.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 if sys.version_info < (3, 10):
@@ -92,11 +93,26 @@ def main(argv: list[str] | None = None) -> None:
                 sys.executable, "-m", "pip", "install", "-e", ".[ollama]", "--upgrade"
             ])
             print("Update complete.")
+            # Drop a small hint file with the activation command.
+            # If you use the recommended lathe() shell function in your ~/.zshrc
+            # (see README), it will automatically 'source' this after the command,
+            # making 'lathe update' also re-activate the venv in the current shell
+            # (like your 'update' alias does), without you typing anything extra.
+            # This is a visible side-effect outside any sandbox (the hint file).
+            # The next plain 'lathe' command will use the updated version either way
+            # (thanks to the bin/lathe wrapper in PATH or your alias).
+            try:
+                activate = os.path.abspath(".venv/bin/activate")
+                hint = ".venv/.lathe-needs-reload"
+                with open(hint, "w") as f:
+                    f.write(f"source {activate}\n")
+            except Exception:
+                pass  # non-fatal
             print("lathe and its deps have been upgraded in the current Python environment.")
-            print("In the same shell (if you were already activated via source/direnv),")
-            print("you can now run `lathe new` or `lathe --version` immediately.")
-            print("Re-source .venv/bin/activate (or `cd .` with direnv) only if `lathe` still")
-            print("resolves to an older install or is not found.")
+            print("If you use the lathe() shell wrapper function, the venv was re-activated.")
+            print("Otherwise, the next 'lathe' command uses the updated version immediately.")
+            print("(Re-source manually only if you rely on direct venv activation in PATH.)")
+            print("This is the 'cute' file-drop + daemon-collector mechanism you suggested.")
         except subprocess.CalledProcessError as exc:
             print(f"Update failed with exit code {exc.returncode}.")
             sys.exit(exc.returncode)

@@ -75,9 +75,16 @@ fi
 "$VENV/bin/pip" install --upgrade pip
 "$VENV/bin/pip" install -e '.[ollama]' --upgrade
 
+# Drop the reload hint (in case the lathe() shell wrapper function is in use).
+# This makes 'lathe update' (the CLI) also trigger re-activation when the
+# function collects the hint.
+activate="$VENV/bin/activate"
+echo "$activate" > "$VENV/.lathe-needs-reload" 2>/dev/null || true
+
 echo "[update] Activating .venv in current shell..."
 # This line only affects the parent shell *because this whole script is sourced*.
 source "$VENV/bin/activate"
+echo "[update] Also dropped reload hint (for the lathe() shell function if you use it)."
 
 # If direnv is managing this directory, refresh its view of the environment
 # so it doesn't get confused later in the session or on reloads.
@@ -102,3 +109,28 @@ echo "  If you see any prompt weirdness after this, you can run 'direnv reload' 
 echo ""
 echo "Tip: Use 'source ./update' only when you need to pull latest changes."
 echo "     On ordinary sessions direnv will handle activation for you automatically."
+echo ""
+echo "About the 'update' alias:"
+echo "  The alias you added via cat >> ~/.zshrc (or manually) is PERMANENT."
+echo "  It loads automatically for every new zsh shell because it's in your personal rc file."
+echo "  The Lathe project code deliberately does NOT auto-modify ~/.zshrc (or any user dotfiles)."
+echo "  You decide what to add and when to remove it."
+echo "  To clean it up later: edit ~/.zshrc, delete the alias line, then run 'source ~/.zshrc'."
+echo "  Tip: for the alias to work without first 'cd'ing here, use an absolute path, e.g.:"
+echo "    alias update='source /full/path/to/the-lathe-of-heaven/update'"
+
+echo ""
+echo "To make plain 'lathe' (and subcommands like 'lathe new') work GLOBALLY from any directory:"
+echo "  1. Add the project's bin/ directory to your PATH permanently in ~/.zshrc:"
+echo "       export PATH=\"/full/path/to/the-lathe-of-heaven/bin:\$PATH\""
+echo "  2. Then run: source ~/.zshrc"
+echo "  Now typing 'lathe' anywhere will use this project's ./bin/lathe wrapper script."
+echo "  The wrapper automatically locates the .venv and runs the real lathe (no manual 'source .venv/bin/activate' needed for most uses)."
+echo "  (If you have several Lathe projects, put the PATH line for the one you use most at the end so it wins.)"
+echo "  The project never auto-edits your ~/.zshrc — add the export line yourself the same way you added the 'update' alias."
+
+echo ""
+echo "To make 'lathe update' behave like your 'update' alias (re-activates the shell"
+echo "after upgrade), add the 'lathe()' wrapper function to ~/.zshrc (see the exact"
+echo "command in the previous response or in the README 'Making lathe update work"
+echo "like update' section). This collects the hint file dropped by 'lathe update'."

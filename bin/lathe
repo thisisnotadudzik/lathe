@@ -9,10 +9,15 @@
 # directly from the project root without having .venv/bin on your $PATH
 # and without manually `source .venv/bin/activate` in your current shell.
 #
-# It simply execs the lathe entry point that was installed into the
-# project's own virtual environment. This gives you the correct python,
-# the latest installed code+metadata, and works for subcommands like
-# "update" (which will upgrade that same venv).
+# To make 'lathe' work *globally* from any directory, add this project's bin/
+# to your PATH in ~/.zshrc (exactly like you did for the 'update' alias):
+#   export PATH="/Users/abcd/.grok/worktrees/abcd-projects/the-lathe-of-heaven/bin:$PATH"
+# Then 'lathe' will always use this wrapper, which finds the venv automatically.
+#
+# It runs the lathe entry point from the project's venv. This gives you the
+# correct python, the latest code+metadata, and works for subcommands like
+# "update" (which will upgrade that same venv). The wrapper runs the real
+# lathe as a child process (no exec) so your shell prompt always returns.
 #
 # This reduces the number of manual steps after the initial setup.
 # For a fully activated interactive shell (e.g. to run other python tools
@@ -23,7 +28,13 @@
 #
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Robust script directory detection.
+# Uses BASH_SOURCE if available (bash), falls back to $0.
+# This prevents issues when the script is sourced or when arguments like "version"
+# pollute BASH_SOURCE in some zsh invocation contexts, which was causing
+# "cd: no such file or directory: version" errors.
+script_path="${BASH_SOURCE[0]:-$0}"
+script_dir="$(cd "$(dirname "$script_path")" && pwd)"
 root_dir="$(cd "${script_dir}/.." && pwd)"
 venv_dir="${root_dir}/.venv"
 lathe_bin="${venv_dir}/bin/lathe"
@@ -36,4 +47,11 @@ if [[ ! -x "${lathe_bin}" ]]; then
     exit 1
 fi
 
-exec "${lathe_bin}" "$@"
+# Run the real lathe *without* exec.
+# This keeps the wrapper bash process as the direct child of your interactive shell.
+# The python (version / new / etc.) runs as a grandchild.
+# When it ends, the wrapper exits normally and your shell prompt returns.
+# This ensures "lathe version", "lathe new", etc. never cause the terminal tab
+# to close with "[Process completed]".
+"$lathe_bin" "$@"
+exit $?

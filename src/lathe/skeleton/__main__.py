@@ -38,6 +38,7 @@ from ..llm import (
     ensure_ollama_server,
     GenerationParams,
     get_sandbox_profile,
+    _is_port_open,
 )
 from .narrator import Narrator
 from .conversation import run_conversation
@@ -74,10 +75,15 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     # The "new abliterated model" (current default ~14B Qwen3 ablit — strong creative/uncensored local)
-    # Sweet spot is ~7-14B abliterated for quality vs. speed/memory on typical consumer Mac (M-series).
-    # Other good options at similar scale (user can pass --model):
-    #   huihui-ai/gemma-2-9b-abliterated   (Gemma-2 9B ablit — often excellent and snappier)
-    #   ibm-granite/granite-3.1-8b-instruct or community Granite "heretic"/ablit 8B forks
+    # Sweet spot is ~7-14B abliterated (or MoE with similar active params) for quality vs. speed/memory on typical consumer Mac (M-series).
+    # Recommended alternatives (SuperGrok Heavy suggestions + tested RP/creative abliterated/uncensored):
+    #   huihui_ai/Qwen3.6-abliterated:35b   (Huihui-Qwen3.6-35B-A3B-abliterated, large high-quality)
+    #   vanilj/midnight-miqu-70b-v1.5       (Midnight-Miqu/Rose, strong storytelling)
+    #   fluffy/magnum-v4-27b                (Magnum-v4, reliable for narrative)
+    #   fluffy/l3-8b-stheno-v3.2            (Stheno v3.2, excellent RP/narrative)
+    #   moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF (Noromaid variants, uncensored RP)
+    #   dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B (DavidAU Dark MOE uncensored)
+    # Use --model <tag> after `ollama pull <tag>`. Current default kept.
     DEFAULT_OLLAMA = "richardyoung/qwen3-14b-abliterated:latest"
     DEFAULT_MLX = "mlx-community/Llama-3.2-3B-Instruct-4bit"
 
@@ -134,9 +140,13 @@ def main(argv: list[str] | None = None) -> None:
         print("There is no game without a real model.")
         print("Options:")
         print("  - Install ollama, start it, and pull the model (e.g. ollama pull richardyoung/qwen3-14b-abliterated:latest)")
-        print("    Sweet-spot comparables (roughly 8-14B abliterated, good quality/speed balance):")
-        print("      ollama pull huihui-ai/gemma-2-9b-abliterated          # ~9B Gemma-2 ablit (fast, creative)")
-        print("      ollama pull ibm-granite/granite-3.1-8b-instruct       # 8B Granite (or community 'heretic' ablit forks)")
+        print("    Recommended alternatives (SuperGrok Heavy + community RP/creative ablit/uncensored):")
+        print("      ollama pull huihui_ai/Qwen3.6-abliterated:35b   # Huihui-Qwen3.6-35B-A3B-abliterated")
+        print("      ollama pull vanilj/midnight-miqu-70b-v1.5       # Midnight-Miqu/Rose")
+        print("      ollama pull fluffy/magnum-v4-27b                # Magnum-v4")
+        print("      ollama pull fluffy/l3-8b-stheno-v3.2            # Stheno v3.2")
+        print("      ollama pull moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF  # Noromaid")
+        print("      ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B # DavidAU Dark MOE")
         print("  - Provide a local .gguf file with --model /path/to/model.gguf (install with pip install -e '.[llama_cpp]')")
         print("  - Use --backend mlx (if available) or a .gguf")
         sys.exit(1)
@@ -204,6 +214,20 @@ def main(argv: list[str] | None = None) -> None:
                 os.environ["OLLAMA_HOST"] = f"unix://{unix_socket}"
             else:
                 print("[ollama] Private uds server started/verified from outer launcher (sandboxed client will connect to it).")
+
+            # Double check the socket file exists right before handing to client (under sandbox).
+            if os.path.exists(unix_socket):
+                print(f"[ollama] Confirmed socket file {unix_socket} exists for client.")
+            else:
+                print(f"[warn] Socket file {unix_socket} does NOT exist after ensure! Generation will fail with ENOENT.")
+                print("Recommend: use --no-auto-ollama and start manually in *another terminal tab* (not this one, to protect your main session):")
+                print(f"  OLLAMA_HOST=unix://{unix_socket} ollama serve")
+
+            # Always warn if default TCP port 11434 is in use (even without desktop app - could be previous serve or other process)
+            if _is_port_open("127.0.0.1", 11434):
+                print("[warn] Port 11434 is in use (run 'lsof -i :11434 -sTCP:LISTEN' to find PID and 'kill <PID>' it).")
+                print("This conflicts with starting a controlled server. Free the port first for reliable manual start.")
+                print("Or from project root (after make update): make stop-ollama  # kills + unloads launch agents")
 
         # Ensure PYTHONPATH for src/ layout in the re-exec'ed -m lathe.skeleton under sandbox.
         current_pp = os.environ.get("PYTHONPATH", "")
