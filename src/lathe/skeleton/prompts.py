@@ -71,13 +71,13 @@ def build_continuation_prompt(
     )
 
     # Use the *same* example as the opening prompt for consistency of register.
+    # (Girl sentence removed to reduce risk of bleed into unrelated stories.)
     example = (
         "The orchard had not been pruned in a decade. Apple trees grew wild, their branches tangled "
         "with ropes of old ivy. Fallen fruit lay soft and buzzing with flies underfoot. At the center "
         "stood a stone well whose rope had rotted through.\n\n"
-        "A girl in a faded yellow dress lowered a bucket on a new cord. The water that came up was cold "
-        "and tasted of leaves and iron. She drank, then set the bucket on the stones. Something small and "
-        "bright had lodged in the bucket's rim, half-hidden by moss."
+        "Water rose cold from the depths when the bucket was lowered on a new cord. It tasted of leaves "
+        "and iron. Something small and bright had lodged on the rim, half-hidden by moss."
     )
 
     user = (

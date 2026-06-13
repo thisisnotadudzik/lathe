@@ -50,9 +50,9 @@ class TestIntegration(unittest.TestCase):
         self.assertIn("You are the narrator of an original story", sys_msg)
         self.assertIn(desire, user_msg)
         # The preamble style is present (the example two-para block)
-        self.assertIn("creosote and cold iron", user_msg)
-        # It uses the "in this same register" gentle invitation rather than "you must"
-        self.assertIn("in this same register", user_msg.lower())
+        self.assertIn("stone well", user_msg)
+        # It uses the "in the same register" gentle invitation rather than "you must"
+        self.assertIn("in the same register", user_msg.lower())
 
     def test_generate_opening_produces_two_paragraphs_and_respects_desire(self):
         desire = "a silver key drops from the ceiling and fits the lock of the heavy wooden door"
@@ -101,10 +101,11 @@ class TestIntegration(unittest.TestCase):
         player = "I do it now."
         sys_msg, user_msg = build_continuation_prompt(desire, recent, player)
         self.assertIn("You are the narrator of an original story", sys_msg)
-        self.assertIn(desire, user_msg)
         self.assertIn(recent, user_msg)
         self.assertIn(player, user_msg)
-        # Gentle priming only (example + structure + final desire line); no direct orders
+        # Gentle priming only (example + structure + player addition); original desire kept
+        # as a quiet fact of the world rather than re-stated in every continuation prompt.
+        self.assertIn("Continue in the same register", user_msg)
         self.assertIn("how such a story is written", user_msg.lower())
 
     def test_run_conversation_exits_cleanly_on_quit(self):

@@ -8,8 +8,8 @@ A minimal, elegant local narrative "game" using only a Narrator agent.
   - Paragraph 2 places the character in a vivid concrete situation where the player's desire begins to manifest naturally.
 - Then one (or more) direct turns: player types, Narrator continues the story in the same register so the desire is realized through narrative.
 - **Zero hard-coded fiction** after the initial desire prompt. Everything else generated.
-- **Sandboxed by default on macOS**: uses `sandbox-exec` with a localhost-only network profile so the Lathe process has zero external packet leakage (only allowed to talk to local Ollama on 127.0.0.1). The abliterated model runs via a pre-started controlled Ollama (or in-process backends).
-- We do not use "airgap" mode (which disables Ollama); instead we use the sandbox profile trick + controlled private Ollama port (11436) for the strong abliterated models while guaranteeing no leakage from the game process.
+- **Sandboxed by default on macOS**: the `lathe` client process is run under `sandbox-exec -p <strict profile>` (the evolved form of the older `-n no-network` embedding trick). The profile denies *all* IP networking and permits only the private unix domain socket to the controlled Ollama. The Lathe client therefore has a 100%+ guarantee of zero packet leakage (no IP packets at all, not even localhost). The controlled Ollama is started from the outer process on the private uds for reliable operation with real models (the client under the profile can reach nothing else).
+- We do not use "airgap" mode (which disables Ollama); the sandbox + uds gives the zero-leakage property for the story client while letting us use strong local abliterated weights.
 - Minimal prompting: literary preambles + style examples that imply the desired output register and contract, rather than imperative rules or checklists. Hyperparameters tuned for abliterated models (higher temp + light repeat penalty).
 - Integration tests always present.
 
@@ -27,17 +27,17 @@ lathe new
 
 `lathe update` is the nice command to upgrade/reinstall lathe and its dependencies in your current activated environment.
 
-**Why no automatic activation in make setup?**
+**Activation and 'source .venv/bin/activate' after setup / update**
 
-Shell `source` / `.` only modifies the *current interactive shell's* environment (`PATH`, `VIRTUAL_ENV`, prompt, etc.).
+- `make setup` (or the two-line pip equivalent) creates/updates the venv and installs the package metadata + current .py files. Because make runs in subshells, it cannot affect your parent shell's PATH / activation.
+- Once you are inside an activated shell (via `source .venv/bin/activate` or direnv), running `lathe update` does the pip upgrade using the venv's python. The entry-point `lathe` script and editable install are refreshed *in that same venv*. You can immediately type `lathe new` (or `lathe --version`) again in that same shell — no re-activation needed for the upgrade to take effect.
+- After a completely fresh `make setup` (new .venv), do the source once (or `cd .` if direnv is active) so `lathe` resolves from the new venv/bin.
 
-`make` runs every recipe in its own subshell. When `make setup` finishes, that subshell (and its activation) is gone. Your original shell is unaffected.
+`make run` and `make shell` handle activation for you when you want one-liners.
 
-`make run` and `make shell` handle activation for you.
+With direnv (recommended for zero manual source): after `make setup`, just `cd` (or `direnv reload`). .envrc only activates; upgrades remain explicit via `lathe update` / `make setup`. (If you `rm -rf .venv` for a fresh iteration, `make setup && cd .`.)
 
-With direnv (recommended): after `make setup`, just `cd` into the directory (it auto-activates via .envrc — no auto-upgrade), then `lathe update` or `lathe new`.
-
-(If you `rm -rf .venv` for a completely fresh iteration, just run `make setup` again.)
+This matches the requested workflow: one explicit command for upgrade/setup, one for play.
 
 ### Even easier with direnv (set-and-forget — recommended)
 

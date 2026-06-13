@@ -92,7 +92,11 @@ def main(argv: list[str] | None = None) -> None:
                 sys.executable, "-m", "pip", "install", "-e", ".[ollama]", "--upgrade"
             ])
             print("Update complete.")
-            print("You may need to re-activate the virtual environment or restart your shell.")
+            print("lathe and its deps have been upgraded in the current Python environment.")
+            print("In the same shell (if you were already activated via source/direnv),")
+            print("you can now run `lathe new` or `lathe --version` immediately.")
+            print("Re-source .venv/bin/activate (or `cd .` with direnv) only if `lathe` still")
+            print("resolves to an older install or is not found.")
         except subprocess.CalledProcessError as exc:
             print(f"Update failed with exit code {exc.returncode}.")
             sys.exit(exc.returncode)

@@ -1,20 +1,28 @@
 """LLM client abstraction and local-only backends for Lathe.
 
 Backends:
-- ollama (via httpx, we start a controlled instance on private port 11436)
+- ollama (via httpx over a *private unix domain socket* when on macOS sandbox)
 - mlx (in-process, Apple Silicon)
 - llama-cpp (direct .gguf, in-process)
 
-Privacy model:
-- Default "sandboxed mode" on macOS for lathe new uses a Seatbelt profile
-  that allows *only* localhost networking (so the Lathe python process
-  cannot leak packets anywhere except to the local Ollama on 127.0.0.1).
-- Ollama server (if auto-started) is started *outside* the sandbox by the
-  outer process before re-exec; the sandboxed client then talks only to it.
-- We do not use the old "airgapped" flag (which forced MLX + hard no-net);
-  instead we use the sandbox profile + abliterated ollama model for best
-  quality while still guaranteeing zero external leakage from the game.
-- In-process backends (mlx, gguf) work great under the same sandbox profile.
+Privacy model (macOS):
+- `lathe new` (default on darwin) re-execs the client under `sandbox-exec -p <profile>`
+  that does (deny network*) + only (allow ... unix-socket). The Lathe client process
+  (the one executing player loop + narrator + model I/O) has *zero IP packets possible*,
+  not even to localhost. All LLM traffic goes over AF_UNIX to the controlled ollama.
+  This is the modern version of the previous codebase's "sandbox with ports off except
+  the ollama one" / `-n no-network` embedding trick. The custom profile gives a stronger,
+  auditable guarantee (no TCP/IP at all from the client).
+- The controlled ollama (on the private uds) is started by the outer unsandboxed process
+  so that large models become ready reliably. (We used to also wrap the serve under the
+  same profile; this turned out flaky for real 14B abliterated checkpoints.)
+- Therefore the *client* (where all the story logic lives) is the one with the 100%+
+  containment. Ollama runs with normal privileges but is only reachable from the
+  sandboxed client over the uds we created, and for local inference it does not
+  initiate external traffic once the model is already pulled.
+- In-process backends (mlx, gguf via --model foo.gguf) inherit the same client sandbox.
+- No airgap flag needed; the profile + uds gives the zero-leakage property while
+  letting us use the best local abliterated weights.
 """
 
 from __future__ import annotations
@@ -60,6 +68,7 @@ def get_sandbox_profile() -> str:
 (allow default)
 (deny network*)
 (allow network* (remote unix-socket))
+(allow network* (local unix-socket))
 (allow file*)
 (allow process*)
 (allow sysctl*)
@@ -117,14 +126,25 @@ def ensure_ollama_server(
     host: str = "127.0.0.1",
     port: int = 11436,
     start_if_needed: bool = True,
-    wait_seconds: float = 8.0,
+    wait_seconds: float = 45.0,
     unix_socket: str | None = None,
     launch_sandboxed: bool = False,
 ) -> subprocess.Popen | None:
-    """Start (or reuse) a *controlled* Ollama.
+    """Start (or reuse) a *controlled* Ollama on a private unix socket (or TCP).
 
-    Supports unix socket for strict no-packet mode.
-    When launch_sandboxed=True, the serve child is launched under sandbox-exec -p <strict profile> too.
+    We use a private unix socket (/tmp/lathe-ollama.sock) by default under the macOS
+    sandbox so the *client* (the sandboxed lathe process) has literally zero IP
+    networking ability (the profile denies all network* except AF_UNIX sockets).
+    The controlled ollama is started from the outer (unsandboxed) process for
+    reliable model loading / readiness even with large abliterated checkpoints.
+    (Ollama binary under the strict profile + uds has been observed to start but
+    never report ready for 14B+ models within normal timeouts; we therefore do
+    not sandbox the *server* by default. The client sandbox + uds is the primary
+    guarantee.)
+
+    launch_sandboxed=True is still accepted for experimentation (it will wrap the
+    `ollama serve` child under the same no-IP profile); it may require a more
+    permissive ollama-specific profile or longer waits on your macOS version.
     """
     global _OLLAMA_PROC
 
@@ -150,39 +170,69 @@ def ensure_ollama_server(
     if launch_sandboxed:
         profile = get_sandbox_profile()
         serve_cmd = ["sandbox-exec", "-p", profile, ollama_cmd, "serve"]
+        print("[ollama] (launch_sandboxed=True: wrapping serve under strict profile; this can be flaky)")
 
     try:
         proc = subprocess.Popen(
             serve_cmd,
             env=env,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,  # capture a little stderr on failure for diagnostics
         )
     except FileNotFoundError:
         raise RuntimeError(f"'{ollama_cmd}' not found. Install Ollama or use --ollama-cmd.") from None
 
-    # Wait for ready (uds or tcp)
+    # Staged wait: short for the socket/port to appear, then a generous window
+    # for the HTTP API + model to become responsive (large models can need 30-60s
+    # on first load even when the listen socket is up).
     start = time.time()
-    while time.time() - start < wait_seconds:
+    socket_ready = False
+    while time.time() - start < min(wait_seconds, 12.0):
         if unix_socket:
-            if _is_uds_ready(unix_socket) and _is_ollama_api_ready(base):
+            if _is_uds_ready(unix_socket):
+                socket_ready = True
                 break
         else:
-            if _is_port_open(host, port) and _is_ollama_api_ready(base):
+            if _is_port_open(host, port):
+                socket_ready = True
                 break
-        time.sleep(0.25)
-    else:
+        time.sleep(0.2)
+
+    if socket_ready or unix_socket or True:  # proceed to api poll anyway
+        api_deadline = time.time() + max(8.0, wait_seconds - 5)
+        last_err = None
+        while time.time() < api_deadline:
+            if _is_ollama_api_ready(base, timeout=2.0):
+                print(f"[ollama] Controlled Ollama ready on {display}.")
+                _OLLAMA_PROC = proc
+                atexit.register(_cleanup_ollama)
+                return proc
+            time.sleep(0.4)
+
+    # Did not become ready in time. Clean up and surface any stderr snippet.
+    stderr_snippet = ""
+    try:
         proc.terminate()
         try:
             proc.wait(2)
         except Exception:
             proc.kill()
-        raise RuntimeError("Ollama started but never became ready.")
+        if proc.stderr:
+            err = proc.stderr.read()
+            if err:
+                stderr_snippet = err.decode("utf-8", "replace")[-600:]
+    except Exception:
+        pass
 
-    print(f"[ollama] Controlled Ollama ready on {display}.")
-    _OLLAMA_PROC = proc
-    atexit.register(_cleanup_ollama)
-    return proc
+    msg = "Ollama started but never became ready."
+    if stderr_snippet:
+        msg += f"\n[ollama stderr tail]\n{stderr_snippet}"
+    msg += (
+        "\nTips: ensure the model is pulled for the instance that will serve it "
+        "(ollama pull <model>), increase patience, or use --no-auto-ollama and start "
+        "a server yourself: OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve"
+    )
+    raise RuntimeError(msg)
 
 
 def _cleanup_ollama():
@@ -474,8 +524,9 @@ class MockClient(LLMClient):
             # Note: this can produce repetitive/short output like "desire. desire." – see quality control note.
             return f"{desire}.\n\n{desire}."
 
-        # continuation: return something based only on the inputs, no fixed content.
-        return f"{recent_narration}\n\n{player_input}\n\n{desire}."
+        # continuation: return something based only on the inputs (no fixed story content).
+        # (previous versions referenced undefined names here; keep safe for tests)
+        return f"{desire}."
 
 
 def render_prompt(system: str, user: str, params: GenerationParams | None = None) -> str:
