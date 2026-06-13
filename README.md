@@ -1,0 +1,58 @@
+# Lathe
+
+A minimal, elegant local narrative "game" using only a Narrator agent.
+
+- `lathe new` (or just `lathe`): Player is prompted once (the only non-AI text) to describe a concrete desire/element for the story.
+- Narrator (backed by abliterated model) produces exactly two paragraphs of exposition.
+  - Paragraph 1 sets tone/atmosphere in fresh particular prose.
+  - Paragraph 2 places the character in a vivid concrete situation where the player's desire begins to manifest naturally.
+- Then one (or more) direct turns: player types, Narrator continues the story in the same register so the desire is realized through narrative.
+- **Zero hard-coded fiction** after the initial desire prompt. Everything else generated.
+- **Sandboxed by default on macOS**: uses `sandbox-exec` with a localhost-only network profile so the Lathe process has zero external packet leakage (only allowed to talk to local Ollama on 127.0.0.1). The abliterated model runs via a pre-started controlled Ollama (or in-process backends).
+- We do not use "airgap" mode (which disables Ollama); instead we use the sandbox profile trick + controlled private Ollama port (11436) for the strong abliterated models while guaranteeing no leakage from the game process.
+- Minimal prompting: literary preambles + style examples that imply the desired output register and contract, rather than imperative rules or checklists. Hyperparameters tuned for abliterated models (higher temp + light repeat penalty).
+- Integration tests always present.
+
+## Run
+
+```bash
+# From the project dir, after one-time setup (example):
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install --upgrade pip
+python3 -m pip install -e '.[ollama]'
+# (or .[mlx] on Apple Silicon, or .[llama_cpp])
+
+# First, pull the model (one-time, needs net; do this in normal unsandboxed shell):
+ollama pull huihui_ai/gemma-4-abliterated:12b
+# or your preferred strong abliterated checkpoint
+
+# Start playing (this will sandbox the client on macOS + use the abliterated):
+lathe new
+# or: python -m lathe
+# or direct: ./bin/lathe
+
+# Inside: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock")
+# Narrator opens with two paragraphs.
+# Then continue the story by typing what happens next / more desires / actions.
+# Commands: :quit  :log (show transcript)
+```
+
+For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated.gguf` or let detection pick; sandbox still applies where helpful.
+
+The game is deliberately just the Narrator + player loop for now. No over-orchestration.
+
+## Dev / test
+
+```bash
+python -m pytest tests/ -q   # or python -m unittest discover -s tests
+# The integration test runs the full desire -> opening -> player turn flow with mocks (no model needed).
+```
+
+## Version control
+
+This repo was (re)initialized clean. Commit early and often.
+
+## Philosophy
+
+Over-prompting and too many agents killed prior attempts. Here: one agent (Narrator), minimal instructions via elegant style priming, hyperparameters over prose rules, sandbox for real privacy guarantee instead of airgap flag.
