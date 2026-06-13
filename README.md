@@ -51,7 +51,17 @@ python -m pytest tests/ -q   # or python -m unittest discover -s tests
 
 ## Version control
 
-This repo was (re)initialized clean. Commit early and often.
+This repo was (re)initialized clean here. Remote is set to git@github.com:thisisnotadudzik/lathe (and https equiv).
+
+To create/publish the GitHub repo:
+- Go to https://github.com/thisisnotadudzik/lathe and create it (can be empty, no README/license).
+- Then: git push -u origin main
+
+We commit diligently on every significant change (structure, prompts, sandbox logic, tests, feedback fixes) so future breakages are easy to debug/fix.
+
+## Tests
+
+Always have integration tests (tests/test_integration.py). They run the full player-desire → Narrator two-paragraph opening (with desire honored by para 2) → one player turn flow using only the built-in MockClient. `python -m unittest tests.test_integration -v` (no model, no net, always green). This is our guard against large breakages.
 
 ## Philosophy
 
