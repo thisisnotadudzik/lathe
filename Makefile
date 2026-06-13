@@ -1,27 +1,30 @@
 # Simple helpers for the-lathe-of-heaven development.
-# Use `make update` for fresh venv / upgrades on each iteration (explicit one-liner).
-# .envrc (with direnv) only auto-*activates* after you run `make update`; it never auto-upgrades.
-# Desired session: two lines -- UPDATE COMMAND then "lathe new".
+# Use `source ./update` for the UPDATE COMMAND (does venv + upgrade + activates
+# the current shell so the next line can be bare "lathe new").
+# .envrc (with direnv) only auto-activates (never upgrades).
+# Desired session: exactly two lines -- source ./update then "lathe new".
 
 .PHONY: setup update clean run shell help
 
 help:
 	@echo "Targets:"
 	@echo "  setup   - Create .venv + install (for a fresh clone or after clean)"
-	@echo "  update  - The one-liner to upgrade/install latest lathe + deps into the venv"
+	@echo "  update  - Upgrade only (using full venv paths; does *not* activate your shell)"
 	@echo "  run     - update + run the game (in an activated subshell)"
 	@echo "  shell   - Start a new interactive shell with venv activated"
 	@echo "  clean   - Remove .venv"
 	@echo ""
 	@echo "Recommended two-line session for each new session:"
-	@echo "  make update && direnv reload"
+	@echo "  source ./update"
 	@echo "  lathe new"
 	@echo ""
-	@echo "  (Exactly the two lines you want. First line is the UPDATE COMMAND.)"
+	@echo "  (Exactly the two lines you want. 'source ./update' is the UPDATE COMMAND;"
+	@echo "   it performs the upgrade *and* activates the venv in your current shell"
+	@echo "   so that bare 'lathe new' works on the second line.)"
 	@echo ""
-	@echo "  Alternatives:"
-	@echo "    make update && ./bin/lathe new   # wrapper, no direnv reload needed"
-	@echo "    make run                         # single command (update + play in subshell)"
+	@echo "  Alternatives (no sourcing required):"
+	@echo "    make update && ./bin/lathe new   # the wrapper always finds the venv's lathe"
+	@echo "    make run                         # one command that does everything + plays"
 	@echo ""
 	@echo "Why 'lathe update' (the CLI) or source was sometimes needed before:"
 	@echo "  The CLI 'lathe update' subcommand runs inside whatever python invoked it."
@@ -44,16 +47,15 @@ update:
 	. .venv/bin/activate && \
 		python3 -m pip install --upgrade pip && \
 		python3 -m pip install -e '.[ollama]' --upgrade
-	@echo "Update complete."
+	@echo "Update complete (make target)."
 	@echo ""
-	@echo "Now do the second line:"
+	@echo "To get the exact two-line flow with bare 'lathe new' on line 2,"
+	@echo "use the dedicated script instead of the make target:"
+	@echo "  source ./update"
 	@echo "  lathe new"
 	@echo ""
-	@echo "Full two-line session (with direnv):"
-	@echo "  make update && direnv reload"
-	@echo "  lathe new"
-	@echo ""
-	@echo "(Wrapper alternative that needs no reload: ./bin/lathe new )"
+	@echo "(The ./update script does the upgrade + activates the venv in the"
+	@echo "current shell because it is sourced. The make target cannot do that.)"
 
 clean:
 	rm -rf .venv

@@ -26,63 +26,45 @@ UPDATE COMMAND
 lathe new
 ```
 
-With your direnv setup, the UPDATE COMMAND is:
-
-```
-make update && direnv reload
-```
-
-So the full two lines become:
+The UPDATE COMMAND is:
 
 ```bash
-make update && direnv reload
+source ./update
+```
+
+Full session:
+
+```bash
+source ./update
 lathe new
 ```
 
-- `make update` (your UPDATE COMMAND / one-liner) creates the venv if needed and installs/upgrades lathe + the [ollama] deps (and refreshes metadata like version for --version).
-- `direnv reload` activates the (fresh or updated) `.venv` into *this* shell so that the bare `lathe` command is found in PATH.
-- `lathe new` is the second line, exactly as you type it.
+- `./update` is a small committed script at the project root.
+- When *sourced* (`source ./update`), it creates `.venv` if needed, does the `pip install -e '.[ollama]' --upgrade` using the venv's own pip (no activation required for the install step), and finishes by running `source .venv/bin/activate` in the *current* shell context.
+- Because it is sourced, the activation (adding `.venv/bin` to PATH, setting VIRTUAL_ENV, etc.) affects your interactive shell.
+- The next line can therefore be the bare `lathe new` exactly as you type it.
 
-In normal sessions where `.venv` already existed when you `cd`'d in (direnv activated the previous version on entry), you can often drop the reload and do the literal:
+This works with or without direnv. With direnv it gives a direct activation for the current shell (direnv will take over again on future `cd`s).
 
-```
-make update
-lathe new
-```
-
-(bare `lathe new` on the second line; the upgrade happens in-place and the already-activated PATH will resolve to the updated shim + sources).
-
-The `./bin/lathe` wrapper gives a direnv-free alternative two-liner: `make update && ./bin/lathe new`. `make run` collapses it to one command if you don't need to stay in the shell afterward.
-
-**Why this (and not just `make update` then bare `lathe new` without the reload)**
-
-`make` recipes run in child subshells — they cannot change your current shell's `PATH`. `direnv` (which you have) is what puts `.venv/bin` into PATH for bare `lathe` when you `cd` (or reload). 
-
-When you start a fresh terminal session + `cd` into the project:
-- If `.venv` already exists, direnv auto-activates on the cd → you can often do `make update` then bare `lathe new`.
-- If no `.venv` (first time or after clean), direnv tells you to run make, you run the UPDATE COMMAND, then `direnv reload` is required in *this* shell to activate before the bare `lathe new` on line two will work.
-
-Hence the compound first line `make update && direnv reload` guarantees the two-line experience you want in all cases, while keeping upgrades explicit and direnv doing only activation (never pip).
-
-The wrapper `./bin/lathe` is the escape hatch that needs no reload ever.
+The `./bin/lathe` wrapper is still available as a no-source alternative (`make update && ./bin/lathe new` or just `./bin/lathe new` after a previous update). `make run` collapses everything into a single command if you just want to play.
 
 ### Even easier with direnv (set-and-forget — recommended)
 
 - Install [direnv](https://direnv.net/) and add `eval "$(direnv hook zsh)"` (or bash) to your shell rc.
 - `cd` into this directory.
 - Run `direnv allow` the first time (security prompt).
-- `.envrc` will *only* auto-activate an *existing* `.venv` (created explicitly by `make update`).
-  It will **never** run pip install or upgrades automatically on cd.
-- Start of a new session is then the two lines you want:
+- `.envrc` will *only* auto-activate an *existing* `.venv`.
+  It will **never** run pip or upgrades.
+- In a normal session (`.venv` already existed on `cd`) you can often do the pure two lines:
 
   ```
-  make update && direnv reload
+  source ./update
   lathe new
   ```
 
-(If .venv was already there when you cd'ed, the reload can sometimes be omitted and you get the pure `make update` + `lathe new`.)
+- After a clean / first time / `rm -rf .venv`, the `./update` script still gives you exactly the two lines (it creates the venv and activates it because it is sourced).
 
-`make update` is the explicit UPDATE COMMAND. `lathe update` (the subcommand) is a nice-to-have inside an active shell. The bin wrapper is always available as `./bin/lathe new`.
+`make update` (the make target) is still there for people who prefer make, but it cannot activate your shell. Use `source ./update` for the flow you described. The `bin/lathe` wrapper remains available for a no-sourcing, no-direnv path.
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
 

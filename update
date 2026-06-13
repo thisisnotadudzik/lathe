@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#
+# ./update -- the one-line UPDATE COMMAND for a fresh session.
+#
+# Usage (exactly two lines per session):
+#
+#   source ./update
+#   lathe new
+#
+# What it does:
+# - Creates .venv if it doesn't exist.
+# - Upgrades pip and does `pip install -e '.[ollama]' --upgrade`.
+# - Activates the venv *in your current shell* (this only works because
+#   you source this script; running it directly has no effect on your
+#   parent shell's PATH).
+#
+# This gives you bare `lathe` (the entrypoint from the venv) in your PATH
+# immediately after the first line, so the second line can be exactly
+# `lathe new`.
+#
+# It works whether or not you use direnv. If you use direnv, this direct
+# activation is a temporary override for the current shell; the next time
+# you cd in a fresh shell direnv will take over again.
+#
+# After running, you can also use `lathe update` (the CLI subcommand) for
+# smaller follow-on upgrades without re-sourcing.
+#
+# The script refuses to run directly (must be sourced) to avoid confusion.
+#
+
+set -euo pipefail
+
+# --- Detect whether we are being sourced (bash + zsh) ---
+SOURCED=0
+if [ -n "${ZSH_VERSION:-}" ]; then
+  case ${ZSH_EVAL_CONTEXT:-} in
+    *:file) SOURCED=1 ;;
+  esac
+elif [ -n "${BASH_VERSION:-}" ]; then
+  # In bash, (return 0) succeeds only when sourced.
+  if (return 0 2>/dev/null); then
+    SOURCED=1
+  fi
+fi
+
+if [ "$SOURCED" -eq 0 ]; then
+  echo "ERROR: ./update must be *sourced*, not executed directly." >&2
+  echo "" >&2
+  echo "Correct two-line session:" >&2
+  echo "  source ./update" >&2
+  echo "  lathe new" >&2
+  echo "" >&2
+  echo "(Running it with ./update or bash ./update won't activate the venv" >&2
+  echo "in your current interactive shell.)" >&2
+  exit 1
+fi
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+VENV="$ROOT_DIR/.venv"
+
+echo "[update] Ensuring virtual environment in $VENV"
+
+if [ ! -d "$VENV" ]; then
+  python3 -m venv "$VENV"
+fi
+
+# Use the venv's pip directly (no activation needed for the upgrade step).
+"$VENV/bin/pip" install --upgrade pip
+"$VENV/bin/pip" install -e '.[ollama]' --upgrade
+
+echo "[update] Activating .venv in current shell..."
+# This line only affects the parent shell *because this whole script is sourced*.
+source "$VENV/bin/activate"
+
+echo ""
+echo "[update] Complete. Virtual environment is now active in this shell."
+echo "[update] You can now run bare commands such as:"
+echo "    lathe new"
+echo "    lathe --version"
+echo "    lathe update   # (for future smaller upgrades while already activated)"
+echo ""
+echo "Tip: next time you open a fresh terminal + cd here, direnv (if active)"
+echo "will auto-activate the venv for you. Use 'source ./update' only when"
+echo "you need to pull the latest code changes."
