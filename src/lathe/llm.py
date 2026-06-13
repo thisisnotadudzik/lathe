@@ -50,18 +50,15 @@ _OLLAMA_PROC = None
 
 
 def get_sandbox_profile() -> str:
-    """Return a macOS Seatbelt profile that denies all non-localhost network.
+    """Return a macOS Seatbelt profile that allows NO network packets at all (not even to localhost).
 
-    This is the key trick: the Lathe client process (python) runs under this,
-    so even if code or a library tried to phone home, the kernel blocks it.
-    Only localhost (for our controlled Ollama) + unix sockets + normal file
-    and process ops for a CLI python program are permitted.
+    This ensures zero packet leakage from the process (client or ollama serve).
+    Only unix domain sockets (for local comms to controlled ollama on uds) + normal
+    file/process ops for a CLI python program are permitted. No IP networking whatsoever.
     """
     return """(version 1)
 (allow default)
 (deny network*)
-(allow network* (local ip "localhost:*"))
-(allow network* (remote ip "localhost:*"))
 (allow network* (remote unix-socket))
 (allow file*)
 (allow process*)
@@ -127,7 +124,7 @@ def ensure_ollama_server(
     """Start (or reuse) a *controlled* Ollama.
 
     Supports unix socket for strict no-packet mode.
-    When launch_sandboxed=True, the serve child is launched under sandbox-exec -n no-network too.
+    When launch_sandboxed=True, the serve child is launched under sandbox-exec -p <strict profile> too.
     """
     global _OLLAMA_PROC
 
@@ -151,7 +148,8 @@ def ensure_ollama_server(
 
     serve_cmd = [ollama_cmd, "serve"]
     if launch_sandboxed:
-        serve_cmd = ["sandbox-exec", "-n", "no-network"] + serve_cmd
+        profile = get_sandbox_profile()
+        serve_cmd = ["sandbox-exec", "-p", profile, ollama_cmd, "serve"]
 
     try:
         proc = subprocess.Popen(
