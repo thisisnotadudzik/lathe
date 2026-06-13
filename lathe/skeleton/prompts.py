@@ -62,26 +62,38 @@ def build_continuation_prompt(
 ) -> tuple[str, str]:
     """Return (system, user) for a continuation turn.
 
-    Re-anchors with the original desire (treated as a narrative fact already
-    in motion) + the most recent passage, then the player's new contribution.
-    The model is invited to continue the same way it began.
+    Mirrors the opening prompt exactly in spirit: show the register via the
+    example passage (gentle priming), state the original desire as a fact of
+    the tale, present the recent pages + what the reader just added, then
+    a short style fragment followed by the desire text itself. The model
+    is expected to continue the prose from there (implying the next lines
+    advance the named desire inside the living scene, without any explicit
+    orders about shape, labels, or "must").
     """
     system = (
-        "You are the narrator of this story. You continue in the exact voice and density "
-        "you used for the opening. You are concrete, particular, and you move events forward. "
-        "You never stall in atmosphere or repeat previous phrasing."
+        "You are the narrator of an original story. You write in fresh, particular prose. "
+        "You are concrete before you are atmospheric. Everything you write could only belong to this story."
+    )
+
+    # Same example passage for register priming (no "continue in the voice of X" commands)
+    example = (
+        "The wind off the river carried the smell of creosote and cold iron. A single streetlamp "
+        "flickered above the loading dock, turning the wet planks the color of a bruise and then "
+        "black again. Somewhere a chain swung and struck a stanchion with a dull, patient note.\n\n"
+        "He had said he would leave the package in the third locker from the end. When the man in "
+        "the threadbare overcoat opened the door, the small cardboard box was already there, and "
+        "from inside it came a faint, rhythmic ticking that had not been mentioned in the letter."
     )
 
     user = (
-        "The story opened after the reader said they wanted this to occur:\n\n"
-        f"\"{original_desire.strip()}\"\n\n"
-        "The story so far (most recent passage first):\n\n"
+        "Here is how such a story is written:\n\n"
+        f"{example}\n\n"
+        f"After the reader said this concrete thing must occur in the tale:\n\n\"{original_desire.strip()}\"\n\n"
+        "The story so far:\n\n"
         f"{recent_narration.strip()}\n\n"
-        "The reader now adds this to the story:\n\n"
+        "The reader adds:\n\n"
         f"\"{player_input.strip()}\"\n\n"
-        "Continue in the same register. One or two fresh paragraphs. Make the original desire "
-        "advance or arrive through ordinary narrative steps that now feel inevitable. "
-        "Keep every detail particular. No labels, no commentary, no trailing ellipsis. "
-        "End where something new and specific is present for the reader to answer."
+        "The rain arrived slantwise out of a sky the color of wet slate, each drop tapping its own small code against the warped shutters. Inside the room the single candle made the edges of things breathe.\n\n"
+        f"{original_desire.strip()}"
     )
     return system, user
