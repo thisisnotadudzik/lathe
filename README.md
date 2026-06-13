@@ -21,17 +21,21 @@ The recommended way for the bare `lathe new` command (no `./` or `PATH=` hacks):
 
 ```bash
 make setup
-source .venv/bin/activate
+lathe update
 lathe new
 ```
 
-**Why `source .venv/bin/activate` after `make setup`?**
+`lathe update` is the nice command to upgrade/reinstall lathe and its dependencies in your current activated environment.
+
+**Why no automatic activation in make setup?**
 
 Shell `source` / `.` only modifies the *current interactive shell's* environment (`PATH`, `VIRTUAL_ENV`, prompt, etc.).
 
-`make` runs every recipe in its own subshell. When `make setup` finishes, that subshell (and its activation) is gone. Your original shell is unaffected — hence the manual `source` step.
+`make` runs every recipe in its own subshell. When `make setup` finishes, that subshell (and its activation) is gone. Your original shell is unaffected.
 
-`make run` and `make shell` handle activation for you because they keep everything in one command/subshell.
+`make run` and `make shell` handle activation for you.
+
+With direnv (recommended): after `make setup`, just `cd` into the directory (it auto-activates via .envrc — no auto-upgrade), then `lathe update` or `lathe new`.
 
 (If you `rm -rf .venv` for a completely fresh iteration, just run `make setup` again.)
 

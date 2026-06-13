@@ -42,6 +42,10 @@ def main(argv: list[str] | None = None) -> None:
         "version", help="Show version number and exit."
     )
 
+    update_parser = subparsers.add_parser(
+        "update", help="Upgrade lathe and its dependencies in the current environment."
+    )
+
     new_parser = subparsers.add_parser(
         "new",
         help="Start a fresh story (the default action).",
@@ -78,6 +82,20 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "version":
         print(f"lathe {__version__}")
+        return
+
+    if args.cmd == "update":
+        print("Upgrading lathe in the current Python environment...")
+        import subprocess
+        try:
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "-e", ".[ollama]", "--upgrade"
+            ])
+            print("Update complete.")
+            print("You may need to re-activate the virtual environment or restart your shell.")
+        except subprocess.CalledProcessError as exc:
+            print(f"Update failed with exit code {exc.returncode}.")
+            sys.exit(exc.returncode)
         return
 
     if not args.cmd or args.cmd == "new":

@@ -7,17 +7,19 @@
 help:
 	@echo "Targets:"
 	@echo "  setup   - Create/refresh .venv and install editable with [ollama]"
-	@echo "  run     - Activate venv and run 'lathe new' (for quick test)"
+	@echo "  run     - Activate venv and run 'lathe new' (assumes 'make setup' or 'lathe update' done)"
 	@echo "  shell   - Start a new interactive shell with the venv already activated"
 	@echo "  clean   - Remove .venv (for fresh iteration)"
 	@echo ""
-	@echo "Why 'source .venv/bin/activate' is still needed after plain 'make setup':"
-	@echo "  Shell activation only affects the *current* shell. 'make' runs its recipes"
-	@echo "  in a subshell, so the activation dies when make finishes."
+	@echo "After 'make setup' (or for upgrades), use 'lathe update' (the nice command)"
+	@echo "to upgrade/reinstall lathe and deps. Then 'lathe new' to play."
 	@echo ""
-	@echo "With direnv (see .envrc): 'cd' into the dir auto-activates (no manual source),"
-	@echo "but .envrc will NOT auto-run pip installs or upgrades (only 'make setup' does)."
-	@echo "Then bare 'lathe new' works with zero manual steps after explicit setup."
+	@echo "Why 'source .venv/bin/activate' after 'make setup' (if not using direnv):"
+	@echo "  Shell activation only affects the *current* shell. 'make' runs recipes"
+	@echo "  in a subshell, so it doesn't affect your interactive shell."
+	@echo ""
+	@echo "With direnv (see .envrc): cd auto-activates (no manual source), but no auto-upgrade."
+	@echo "Use 'make setup' or 'lathe update' explicitly for upgrades."
 
 setup:
 	python3 -m venv .venv
@@ -37,7 +39,7 @@ clean:
 	rm -rf .venv
 	@echo "Cleaned .venv. Run 'make setup' (or cd with direnv) to recreate."
 
-run: setup
+run:
 	. .venv/bin/activate && lathe new
 
 shell: setup
