@@ -17,55 +17,72 @@ A minimal, elegant local narrative "game" using only a Narrator agent.
 
 The recommended way for the bare `lathe new` command:
 
-### Quick start (one-liner upgrade + play)
+### Two-line session you asked for
 
-```bash
-make update && ./bin/lathe new
-# or simply
-make run
+You'd like every new session to be exactly two lines:
+
+```
+UPDATE COMMAND
+lathe new
 ```
 
-`make update` is now the explicit one-liner for "get the latest code, metadata, and deps into the venv" (it creates the venv on first use and does `--upgrade` thereafter).
+With your direnv setup, the UPDATE COMMAND is:
 
-The committed `./bin/lathe` wrapper execs the exact `lathe` script from `.venv/bin/` using its full path, so no `source .venv/bin/activate` and no PATH mutation in your shell is required.
+```
+make update && direnv reload
+```
 
-`make run` chains update + play the game in one go (inside the necessary subshell activation for that invocation).
+So the full two lines become:
 
-`lathe update` (the CLI subcommand) remains available and useful when you *are* already in an activated environment (e.g. after `make shell` or with direnv). It does the self-upgrade using the current python. If the CLI can't always "truly update itself" from an arbitrary shell (because it depends on which python invoked it), `make update` is the reliable one-liner.
+```bash
+make update && direnv reload
+lathe new
+```
 
-**Why activation/source was ever a thing (the technical reason)**
+- `make update` (your UPDATE COMMAND / one-liner) creates the venv if needed and installs/upgrades lathe + the [ollama] deps (and refreshes metadata like version for --version).
+- `direnv reload` activates the (fresh or updated) `.venv` into *this* shell so that the bare `lathe` command is found in PATH.
+- `lathe new` is the second line, exactly as you type it.
 
-`make` executes every recipe in its own child subshell. A child cannot mutate the `PATH` (or `VIRTUAL_ENV`) of the parent interactive shell. The `lathe` you type at the prompt is a tiny script installed by pip into `.venv/bin/`. Without activation (or using a full path like the `./bin/lathe` wrapper does), your shell won't find the right one.
+In normal sessions where `.venv` already existed when you `cd`'d in (direnv activated the previous version on entry), you can often drop the reload and do the literal:
 
-You wanted explicit control: no auto-pip on cd (direnv only activates), and a clear "one command to upgrade". The CLI `lathe update` works well *inside* an activated shell, but if invoked from outside it may not target the project venv. Therefore `make update` (which forces the correct activation + pip inside its recipe subshells) is the dependable one-liner for upgrades.
+```
+make update
+lathe new
+```
 
-The `./bin/lathe` wrapper + `make run` + `make update` let you do the right thing with one or two commands while preserving the explicit model you asked for.
+(bare `lathe new` on the second line; the upgrade happens in-place and the already-activated PATH will resolve to the updated shim + sources).
 
-With direnv:
-- `make update && direnv reload && lathe new`
-- After that, bare `lathe new` (or `lathe update`) on future `cd`s.
+The `./bin/lathe` wrapper gives a direnv-free alternative two-liner: `make update && ./bin/lathe new`. `make run` collapses it to one command if you don't need to stay in the shell afterward.
 
-(For a fresh iteration after `rm -rf .venv`: just `make update && ./bin/lathe new`.)
+**Why this (and not just `make update` then bare `lathe new` without the reload)**
 
-`make shell` gives you a full interactive shell with the venv active when you want it.
+`make` recipes run in child subshells — they cannot change your current shell's `PATH`. `direnv` (which you have) is what puts `.venv/bin` into PATH for bare `lathe` when you `cd` (or reload). 
+
+When you start a fresh terminal session + `cd` into the project:
+- If `.venv` already exists, direnv auto-activates on the cd → you can often do `make update` then bare `lathe new`.
+- If no `.venv` (first time or after clean), direnv tells you to run make, you run the UPDATE COMMAND, then `direnv reload` is required in *this* shell to activate before the bare `lathe new` on line two will work.
+
+Hence the compound first line `make update && direnv reload` guarantees the two-line experience you want in all cases, while keeping upgrades explicit and direnv doing only activation (never pip).
+
+The wrapper `./bin/lathe` is the escape hatch that needs no reload ever.
 
 ### Even easier with direnv (set-and-forget — recommended)
 
 - Install [direnv](https://direnv.net/) and add `eval "$(direnv hook zsh)"` (or bash) to your shell rc.
 - `cd` into this directory.
 - Run `direnv allow` the first time (security prompt).
-- `.envrc` will *only* auto-activate an *existing* `.venv` (created explicitly by `make setup`).
+- `.envrc` will *only* auto-activate an *existing* `.venv` (created explicitly by `make update`).
   It will **never** run pip install or upgrades automatically on cd.
-- Then just type `lathe new` directly — no manual `source` ever needed.
+- Start of a new session is then the two lines you want:
 
-Workflow you asked for:
-- One (or two) command(s) to upgrade + play: `make update && ./bin/lathe new` or just `make run`
-- One explicit command for upgrades: `make update` (the reliable one-liner; `lathe update` works great once activated)
-- One command to play: `lathe new` (direnv or the bin wrapper remove the source step)
+  ```
+  make update && direnv reload
+  lathe new
+  ```
 
-For a fresh iteration or after clean: `make update` (or `make run`).
+(If .venv was already there when you cd'ed, the reload can sometimes be omitted and you get the pure `make update` + `lathe new`.)
 
-This gives the explicit control you wanted while `make update` being a clean one-liner (when the pure `lathe` self-update can't always be trusted from an unactivated shell).
+`make update` is the explicit UPDATE COMMAND. `lathe update` (the subcommand) is a nice-to-have inside an active shell. The bin wrapper is always available as `./bin/lathe new`.
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
 

@@ -1,6 +1,7 @@
 # Simple helpers for the-lathe-of-heaven development.
-# Use `make setup` for fresh venv / upgrades on each iteration (explicit control).
-# .envrc (with direnv) only auto-*activates* after you run `make setup`; it never auto-upgrades.
+# Use `make update` for fresh venv / upgrades on each iteration (explicit one-liner).
+# .envrc (with direnv) only auto-*activates* after you run `make update`; it never auto-upgrades.
+# Desired session: two lines -- UPDATE COMMAND then "lathe new".
 
 .PHONY: setup update clean run shell help
 
@@ -12,13 +13,15 @@ help:
 	@echo "  shell   - Start a new interactive shell with venv activated"
 	@echo "  clean   - Remove .venv"
 	@echo ""
-	@echo "Recommended one-liners (per your request):"
-	@echo "  make update                 # upgrade (or initial setup). One command."
-	@echo "  make update && ./bin/lathe new   # upgrade then play (wrapper needs no source)"
-	@echo "  make run                    # update + play the game immediately"
+	@echo "Recommended two-line session for each new session:"
+	@echo "  make update && direnv reload"
+	@echo "  lathe new"
 	@echo ""
-	@echo "  make shell                  # drop into activated shell, then use bare 'lathe'"
-	@echo "  With direnv: make update && direnv reload && lathe new"
+	@echo "  (Exactly the two lines you want. First line is the UPDATE COMMAND.)"
+	@echo ""
+	@echo "  Alternatives:"
+	@echo "    make update && ./bin/lathe new   # wrapper, no direnv reload needed"
+	@echo "    make run                         # single command (update + play in subshell)"
 	@echo ""
 	@echo "Why 'lathe update' (the CLI) or source was sometimes needed before:"
 	@echo "  The CLI 'lathe update' subcommand runs inside whatever python invoked it."
@@ -43,10 +46,14 @@ update:
 		python3 -m pip install -e '.[ollama]' --upgrade
 	@echo "Update complete."
 	@echo ""
-	@echo "To play without sourcing:"
-	@echo "  make run"
-	@echo "  ./bin/lathe new"
-	@echo "  (or activate and use bare 'lathe new')"
+	@echo "Now do the second line:"
+	@echo "  lathe new"
+	@echo ""
+	@echo "Full two-line session (with direnv):"
+	@echo "  make update && direnv reload"
+	@echo "  lathe new"
+	@echo ""
+	@echo "(Wrapper alternative that needs no reload: ./bin/lathe new )"
 
 clean:
 	rm -rf .venv
