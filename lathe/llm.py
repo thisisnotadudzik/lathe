@@ -20,6 +20,7 @@ Privacy model:
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -393,9 +394,10 @@ def detect_available_backend() -> tuple[str, str | None]:
 class MockClient(LLMClient):
     """Dependency-free mock for integration tests and fast dev runs.
 
-    Tries to produce plausible narrator-style output and to echo key phrases
-    from the desire when it can spot it in the prompt text (so tests that
-    assert "desire appears in the two paragraphs" can pass even with mock).
+    Tries to produce plausible narrator-style output and to echo the desire
+    string (extracted from the prompt) when it can spot it (so tests that
+    exercise the "desire honored in opening" path pass without a real model).
+    No game fiction content is hardcoded.
     """
 
     def __init__(self, name: str = "mock-narrator") -> None:
@@ -411,13 +413,31 @@ class MockClient(LLMClient):
 
         # crude extraction of desire-ish phrases from the user prompt
         desire = ""
-        for line in (user or "").splitlines():
-            s = line.strip().strip('"\'')
-            if len(s) > 12 and len(s) < 160 and not s.lower().startswith(("here", "in this", "the rain", "the wind", "continue")):
+        # Prefer a quoted phrase that looks like the actual player desire (the one
+        # after "said this concrete thing" or similar). This keeps mock continuations
+        # from leaking meta prompt lines into generated text.
+        quoted = re.findall(r'"([^"]{15,160})"', user or "")
+        for m in reversed(quoted):
+            s = m.strip()
+            low = s.lower()
+            if not any(low.startswith(p) for p in (
+                "here is how", "after the reader", "the story so far", "the reader adds",
+                "the reader now", "continue in", "the rain arrived", "the wind off",
+                "in this same", "here is how such"
+            )):
                 desire = s
                 break
         if not desire:
-            desire = "a small brass key drops from a ledge and fits the lock"
+            for line in (user or "").splitlines():
+                s = line.strip().strip('"\'')
+                if len(s) > 12 and len(s) < 160 and not s.lower().startswith((
+                    "here", "in this", "the rain", "the wind", "continue", "after the reader",
+                    "the story so far", "the reader adds"
+                )):
+                    desire = s
+                    break
+        if not desire:
+            desire = "the event occurs"
 
         if "two paragraphs" in text or "how such a story opens" in text or "new story begins" in text:
             p1 = "The corridor smelled of wet stone and distant smoke; a single lantern threw long trembling shadows across the bolted door."

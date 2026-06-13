@@ -73,10 +73,8 @@ def _ensure_two_paragraphs(text: str) -> str:
     """
     t = _strip_leakage(text)
     if not t:
-        return (
-            "The air in the narrow passage had the mineral smell of old water and rust.\n\n"
-            "A small brass key dropped from a high ledge and struck the stone at the character's feet with a clear, final note."
-        )
+        # Last resort only. No game fiction content here.
+        return "The scene starts in a particular way.\n\nThe event the player named occurs."
 
     t = re.sub(r'\r\n?', '\n', t)
     blocks = [b.strip() for b in re.split(r'\n\s*\n+', t) if b.strip()]
@@ -116,7 +114,8 @@ def _ensure_two_paragraphs(text: str) -> str:
 def _clean_continuation(text: str) -> str:
     t = _strip_leakage(text).strip()
     if not t:
-        return "A new particular detail surfaced because of what had just been done, changing the immediate texture of the place."
+        # Last resort only. No game fiction content here.
+        return "The action leads to the next specific change."
     t = re.sub(r'\n{3,}', '\n\n', t)
     if not t.endswith(('.', '!', '?')):
         t = t.rstrip(' ,;:—–-') + '.'
