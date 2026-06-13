@@ -150,23 +150,30 @@ class Narrator:
         system, user = build_opening_prompt(player_desire)
         raw = self._generate(system, user, max_tokens=420, temperature=self.params.temperature)
         cleaned = _ensure_two_paragraphs(raw)
-        # NOTE on paragraph quality control (TODO / needed improvement):
-        # We are seeing broken fragments (e.g. output starting with "," or meta like "Okay, let's see"),
-        # literal repetition of the desire ("I want X.. I want X.."), and failure to produce
-        # two proper, substantial paragraphs that build a vivid world first and respect the
-        # desire only by the second para (without rushing or echoing the prompt verbatim).
-        # Current mitigations (_strip_leakage, _ensure split + punctuation hygiene, longer max_tokens)
-        # are not enough.
-        # We need a dedicated way to control/ensure paragraph quality:
-        # - Heuristic checks post-generation: min length per para (e.g. 40+ words), no leading punctuation,
-        #   no meta phrases ("The user wants", "previous opening", "First, I need", "Okay, let's see", "</think>"),
-        #   desire keywords appear but not as the entire first sentence of para 2,
-        #   no exact repeats of sentences.
-        # - If quality low: retry generation (with slightly different temp, or append "in fresh prose" to user,
-        #   or use a small critic model to score, or fall back to more explicit but still gentle prompt variant).
-        # - This should be configurable (e.g. --quality strict/normal) and logged with --log-prompts.
-        # Without this, we get the exact broken outputs reported (fragments, desire echo, meta leakage).
-        # Do not hardcode content in mitigations.
+        # NOTE on paragraph quality control (TODO / needed improvement, version 0.4.0 -> 0.4.1):
+        # Regression cause (analyzed carefully): The "I want X.. I want X.." (mock) and fragment/meta
+        # (real model) regressions occurred because we were too aggressive in response to "no hardcoding
+        # content" feedback. We stripped MockClient to pure echo f"{desire}.\n\n{desire}." (to avoid any
+        # fixed phrases), and the prompt ended by priming the desire as the final "text" ("...where the
+        # above desire will begin to unfold over time:"). The generator (mock always; real model sometimes,
+        # due to abliterated models being sensitive to example bleed or interpreting as "continue the
+        # example + insert desire") produced literal or meta output. _ensure then added periods or split
+        # poorly, and no guard existed. Previous version had leading "," from prompt-continuation bleed;
+        # "new" version regressed to worse because changes weren't cross-tested with multiple desires
+        # on both mock and real (qwen/gemma abliterated) before committing.
+        # We need to be more careful: any prompt, mock, or post-process change must be validated by
+        # running 3+ varied desires (e.g. "blueberries", "weaponry", "lost brother") with both
+        # MockClient and real ollama client, inspecting raw + cleaned for the exact problems.
+        # We need a dedicated way to control/ensure paragraph quality (not rushed yet):
+        # - Post-gen validator in _generate / after _ensure: reject if <40 words/para, starts with
+        #   punctuation/non-letter, contains meta ("user", "Okay, let's see", "the previous opening",
+        #   "First, I need", "the reader wants", "</think>"), desire appears verbatim as isolated
+        #   sentence at para start, or exact sentence repeat.
+        # - On low quality: retry (up to 2x) with adjusted sampling (e.g. temp 0.85 for less echo)
+        #   or minimal prompt variant (e.g. append "Write fresh original prose." to user only on retry).
+        # - Configurable (env/arg --paragraph-quality=strict), always dump raw when --log-prompts.
+        # - Future: length enforcement, small critic pass. Do not hardcode story content in the validator.
+        # This note is the central record for future iterations. Versioned as 0.4.0 -> 0.4.1.
         return cleaned
 
     def generate_continuation(
