@@ -1,6 +1,6 @@
 # Simple helpers for the-lathe-of-heaven development.
-# Use `make setup` for fresh venv on each iteration.
-# With direnv (see .envrc), just cd into the dir (it auto-creates .venv if needed).
+# Use `make setup` for fresh venv / upgrades on each iteration (explicit control).
+# .envrc (with direnv) only auto-*activates* after you run `make setup`; it never auto-upgrades.
 
 .PHONY: setup clean run help
 
@@ -15,9 +15,9 @@ help:
 	@echo "  Shell activation only affects the *current* shell. 'make' runs its recipes"
 	@echo "  in a subshell, so the activation dies when make finishes."
 	@echo ""
-	@echo "Best experience (zero manual source/activate steps):"
-	@echo "  Use direnv (see .envrc). 'cd' into the directory and it auto-creates,"
-	@echo "  installs, and activates the venv for you. Then bare 'lathe new' works."
+	@echo "With direnv (see .envrc): 'cd' into the dir auto-activates (no manual source),"
+	@echo "but .envrc will NOT auto-run pip installs or upgrades (only 'make setup' does)."
+	@echo "Then bare 'lathe new' works with zero manual steps after explicit setup."
 
 setup:
 	python3 -m venv .venv

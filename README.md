@@ -40,12 +40,17 @@ Shell `source` / `.` only modifies the *current interactive shell's* environment
 - Install [direnv](https://direnv.net/) and add `eval "$(direnv hook zsh)"` (or bash) to your shell rc.
 - `cd` into this directory.
 - Run `direnv allow` the first time (security prompt).
-- `.envrc` will automatically create `.venv` + install + activate on every future `cd` into the directory.
+- `.envrc` will *only* auto-activate an *existing* `.venv` (created explicitly by `make setup`).
+  It will **never** run pip install or upgrades automatically on cd.
 - Then just type `lathe new` directly — no manual `source` ever needed.
 
-For a fresh iteration: `rm -rf .venv && cd .` (direnv will recreate on the next cd).
+Workflow you asked for:
+- One command to upgrade/setup: `make setup`
+- One command to play: `lathe new` (direnv handles activation on cd)
 
-This completely removes the "source after make setup" step from your workflow.
+For a fresh iteration or to upgrade: `make setup`, then `cd .` (direnv activates the new venv).
+
+This gives you explicit control over upgrades while keeping activation automatic.
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`
 
