@@ -64,6 +64,8 @@ The `./bin/lathe` wrapper is still available as a no-source alternative (`make u
 
 - After a clean / first time / `rm -rf .venv`, the `./update` script still gives you exactly the two lines (it creates the venv and activates it because it is sourced).
 
+**Direnv question:** No, you should **not** turn direnv off. The script is designed to coexist with it. `source ./update` does a manual activation as a temporary override for the current shell (plus the upgrade). Direnv will continue to auto-activate for you on future `cd`s. The script even calls `direnv reload` internally (if direnv is present) to keep direnv's tracking consistent.
+
 `make update` (the make target) is still there for people who prefer make, but it cannot activate your shell. Use `source ./update` for the flow you described. The `bin/lathe` wrapper remains available for a no-sourcing, no-direnv path.
 
 Inside the game: type your concrete desire (e.g. "a silver key drops from a high ledge and clicks into the rusted lock"). The Narrator opens with two AI-generated paragraphs. Continue by typing more. Commands: `:quit` `:log`

@@ -18,9 +18,12 @@
 # immediately after the first line, so the second line can be exactly
 # `lathe new`.
 #
-# It works whether or not you use direnv. If you use direnv, this direct
-# activation is a temporary override for the current shell; the next time
-# you cd in a fresh shell direnv will take over again.
+# It works whether or not you use direnv.
+# If you use direnv: you do *not* need to turn it off.
+# `source ./update` provides a manual activation for this session (after upgrade).
+# It is a temporary override. Direnv will continue to auto-activate on cd
+# in future sessions / new shells. We even run `direnv reload` at the end
+# (if direnv is present) to keep its internal tracking happy.
 #
 # After running, you can also use `lathe update` (the CLI subcommand) for
 # smaller follow-on upgrades without re-sourcing.
@@ -72,6 +75,13 @@ echo "[update] Activating .venv in current shell..."
 # This line only affects the parent shell *because this whole script is sourced*.
 source "$VENV/bin/activate"
 
+# If direnv is managing this directory, refresh its view of the environment
+# so it doesn't get confused later in the session or on reloads.
+# Harmless if direnv is not active.
+if command -v direnv >/dev/null 2>&1; then
+  direnv reload >/dev/null 2>&1 || true
+fi
+
 echo ""
 echo "[update] Complete. Virtual environment is now active in this shell."
 echo "[update] You can now run bare commands such as:"
@@ -79,6 +89,12 @@ echo "    lathe new"
 echo "    lathe --version"
 echo "    lathe update   # (for future smaller upgrades while already activated)"
 echo ""
-echo "Tip: next time you open a fresh terminal + cd here, direnv (if active)"
-echo "will auto-activate the venv for you. Use 'source ./update' only when"
-echo "you need to pull the latest code changes."
+echo "About direnv:"
+echo "  No, you do not need to turn direnv off."
+echo "  This 'source ./update' is a manual activation + upgrade for the current shell."
+echo "  It acts as a temporary override. Direnv will still auto-activate on future"
+echo "  'cd' into this directory (in this shell or new terminals) as long as .venv exists."
+echo "  If you see any prompt weirdness after this, you can run 'direnv reload' once."
+echo ""
+echo "Tip: Use 'source ./update' only when you need to pull latest changes."
+echo "     On ordinary sessions direnv will handle activation for you automatically."
