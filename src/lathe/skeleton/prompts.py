@@ -1,14 +1,13 @@
 """
 Minimal prompting for the Narrator.
 
-Core idea (per project requirements): avoid imperative checklists the model will
-fight or ignore. Instead, give short literary preambles + a complete example
-passage in exactly the target shape and register. Then present the player's
-desire in context so the model naturally continues in that voice, with the
-desire becoming concrete reality by the end of the second paragraph.
+Core idea: give a self-contained literary example that demonstrates the desired
+register (particular, concrete, unhurried, original details). Present the player's
+desire as the premise of a *new* story. End the prompt so the model's output *is*
+the prose. The desire should feel like it belongs in the world being built, but
+does not have to resolve immediately. Two developed paragraphs.
 
-Gentle priming + style mimicry > commands. Hyperparameters (temp, repeat_penalty)
-are the main "knobs" for controlling the abliterated model behavior.
+Gentle style priming + hyperparameters > direct orders.
 """
 
 from __future__ import annotations
@@ -17,40 +16,38 @@ from __future__ import annotations
 def build_opening_prompt(player_desire: str) -> tuple[str, str]:
     """Return (system, user) for the two-paragraph opening.
 
-    The user text shows one full example of the contract (tone para, then
-    concrete para where a wished-for thing becomes present), then invites the
-    model to begin a new story "in this same register" after the reader has
-    named the concrete thing they want. The desire itself is placed at the
-    point where the model is expected to continue by manifesting it.
+    The prompt uses a self-contained literary example to establish the target
+    register (particular, concrete, original details, unhurried development).
+    The desire is presented as the premise of a *new* story. The model is
+    expected to generate two developed paragraphs that set a vivid, specific
+    world in which the named desire has a natural place to begin unfolding
+    (not necessarily resolve on the spot).
     """
     system = (
         "You are the narrator of an original story. You write in fresh, particular prose. "
-        "You are concrete before you are atmospheric. Everything you write could only belong to this story."
+        "You are concrete before you are atmospheric. Everything you write could only belong to this story. "
+        "Invent details, places, and textures that feel unique to the tale at hand."
     )
 
-    # One complete illustrative passage that demonstrates the exact two-paragraph
-    # contract the player is buying into. The second paragraph makes a desired
-    # concrete event actually present inside a specific, living scene.
+    # A self-contained example of the desired length, density, and particularity.
+    # It demonstrates two full paragraphs without rushing any central event.
+    # The details are ordinary-yet-specific so they do not bleed into every new story.
     example = (
-        "The wind off the river carried the smell of creosote and cold iron. A single streetlamp "
-        "flickered above the loading dock, turning the wet planks the color of a bruise and then "
-        "black again. Somewhere a chain swung and struck a stanchion with a dull, patient note.\n\n"
-        "He had said he would leave the package in the third locker from the end. When the man in "
-        "the threadbare overcoat opened the door, the small cardboard box was already there, and "
-        "from inside it came a faint, rhythmic ticking that had not been mentioned in the letter."
+        "The orchard had not been pruned in a decade. Apple trees grew wild, their branches tangled "
+        "with ropes of old ivy. Fallen fruit lay soft and buzzing with flies underfoot. At the center "
+        "stood a stone well whose rope had rotted through years ago.\n\n"
+        "A girl in a faded yellow dress lowered a bucket on a new cord. The water that came up was cold "
+        "and tasted of leaves and iron. She drank, then set the bucket on the stones. Something small and "
+        "bright had lodged in the bucket's rim, half-hidden by moss."
     )
 
-    # The desire is quoted as what the reader has asked to occur.
-    # Then a very short continuation fragment in the same register, followed by
-    # the desire text again. This implies "the next text you write should feature
-    # and honor this exact thing, in this voice, as the second paragraph."
+    # Present the desire as the premise. End the prompt so the model's generation
+    # *is* the opening text in the established register. No extra scenes or commands.
     user = (
         "Here is how such a story opens:\n\n"
         f"{example}\n\n"
-        "In this same register, a new story begins after the reader has said they want this concrete thing to occur:\n\n"
-        f"\"{player_desire.strip()}\"\n\n"
-        "The rain arrived slantwise out of a sky the color of wet slate, each drop tapping its own small code against the warped shutters. Inside the room the single candle made the edges of things breathe.\n\n"
-        f"{player_desire.strip()}"
+        "In this same register, here begins the opening of a new story after the reader has said they want this concrete thing to occur in it:\n\n"
+        f"\"{player_desire.strip()}\""
     )
     return system, user
 
@@ -62,35 +59,32 @@ def build_continuation_prompt(
 ) -> tuple[str, str]:
     """Return (system, user) for a continuation turn.
 
-    Mirrors the opening prompt exactly in spirit: show the register via the
-    example passage (gentle priming), state the original desire as a fact of
-    the tale, present the recent pages + what the reader just added, then
-    a short style fragment followed by the desire text itself. The model
-    is expected to continue the prose from there (implying the next lines
-    advance the named desire inside the living scene, without any explicit
-    orders about shape, labels, or "must").
+    The example at the top re-establishes the register. The recent narration
+    and the player's new contribution are then pasted directly as the living
+    text of the story so far. The model continues in the same voice.
+    The original desire remains a quiet fact of the world; it does not need
+    to resolve immediately. Development can be unhurried.
     """
     system = (
         "You are the narrator of an original story. You write in fresh, particular prose. "
-        "You are concrete before you are atmospheric. Everything you write could only belong to this story."
+        "You are concrete before you are atmospheric. Everything you write could only belong to this story. "
+        "Invent details, places, and textures that feel unique to the tale at hand."
     )
 
-    # Same example passage for register priming (no "continue in the voice of X" commands)
+    # Use the *same* example as the opening prompt for consistency of register.
     example = (
-        "The wind off the river carried the smell of creosote and cold iron. A single streetlamp "
-        "flickered above the loading dock, turning the wet planks the color of a bruise and then "
-        "black again. Somewhere a chain swung and struck a stanchion with a dull, patient note.\n\n"
-        "He had said he would leave the package in the third locker from the end. When the man in "
-        "the threadbare overcoat opened the door, the small cardboard box was already there, and "
-        "from inside it came a faint, rhythmic ticking that had not been mentioned in the letter."
+        "The orchard had not been pruned in a decade. Apple trees grew wild, their branches tangled "
+        "with ropes of old ivy. Fallen fruit lay soft and buzzing with flies underfoot. At the center "
+        "stood a stone well whose rope had rotted through.\n\n"
+        "A girl in a faded yellow dress lowered a bucket on a new cord. The water that came up was cold "
+        "and tasted of leaves and iron. She drank, then set the bucket on the stones. Something small and "
+        "bright had lodged in the bucket's rim, half-hidden by moss."
     )
 
     user = (
         "Here is how such a story is written:\n\n"
         f"{example}\n\n"
         f"{recent_narration.strip()}\n\n"
-        f"{player_input.strip()}\n\n"
-        "The rain arrived slantwise out of a sky the color of wet slate, each drop tapping its own small code against the warped shutters. Inside the room the single candle made the edges of things breathe.\n\n"
-        f"{original_desire.strip()}"
+        f"{player_input.strip()}"
     )
     return system, user

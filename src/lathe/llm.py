@@ -439,12 +439,23 @@ class MockClient(LLMClient):
         if not desire:
             desire = "the event occurs"
 
-        if "two paragraphs" in text or "how such a story opens" in text or "new story begins" in text:
-            p1 = "The corridor smelled of wet stone and distant smoke; a single lantern threw long trembling shadows across the bolted door."
-            p2 = f"{desire.capitalize()}, and in the same breath the heavy lock gave with a low, final sound that had not been heard in that place for years."
+        if "here is how such a story opens" in text or "new story begins after the reader has said" in text:
+            # Improved mock: longer, more particular paragraphs. The desire shapes the world
+            # but is not forced to resolve. Different concrete details per desire.
+            d = desire.lower()
+            if "brother" in d or "lost" in d or "woods" in d:
+                p1 = "The trail had been cut over a hundred years earlier and had not been used since the last big storm. Ferns grew waist-high between the ruts. A child's carved initial was still visible on the trunk of a beech where the path turned."
+                p2 = f"{desire.capitalize()}. The man who had once been the boy's uncle stopped at the beech and ran his thumb over the old cut. He did not call the name out loud. He listened instead to the way the wind moved through the leaves above, as if something might answer if he stayed still long enough."
+            elif "lighthouse" in d or "signal" in d or "keeper" in d or "ship" in d:
+                p1 = "The tower stairs were narrow and the iron railing had rusted through in two places. The keeper carried the lantern in his left hand and kept the right on the wall. Each step echoed upward into the dark."
+                p2 = f"{desire.capitalize()}. He reached the lantern room and set the light on its hook. The glass was already beaded with salt. He stood there a long time, one hand on the cold metal of the great lens, waiting to hear what the sea might still be willing to send him."
+            else:
+                p1 = "The city wall was higher than anyone remembered. Ivy had found its way into the mortar. The girl had never stood this close to the outer gate before. The air on the other side smelled different, greener."
+                p2 = f"{desire.capitalize()}. She kept her hand closed around it as she walked the length of the wall. The stone was warm now from her skin. She did not look at it. She looked instead at the small gap under the gate where the light came through in a thin line."
             return f"{p1}\n\n{p2}"
-        # continuation
-        return f"{desire.capitalize()} had occurred exactly as the moment required, and the room now held a new particular silence that had not existed before the act."
+
+        # continuation: natural development. The player's action is folded in without meta leakage.
+        return f"The light had changed by the time they moved again. The world had grown one small, specific detail richer because of the player's action. A bird called from somewhere beyond the trees. The sound did not repeat."
 
 
 def render_prompt(system: str, user: str, params: GenerationParams | None = None) -> str:

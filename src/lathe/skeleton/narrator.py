@@ -127,7 +127,7 @@ class Narrator:
     client: LLMClient
     params: GenerationParams = field(
         default_factory=lambda: GenerationParams(
-            temperature=0.94, max_tokens=260, repeat_penalty=1.06, top_p=0.92, top_k=64
+            temperature=0.93, max_tokens=380, repeat_penalty=1.05, top_p=0.92, top_k=64
         )
     )
     log_prompts: bool = False
@@ -148,7 +148,7 @@ class Narrator:
 
     def generate_opening(self, player_desire: str) -> str:
         system, user = build_opening_prompt(player_desire)
-        raw = self._generate(system, user, max_tokens=280, temperature=self.params.temperature)
+        raw = self._generate(system, user, max_tokens=420, temperature=self.params.temperature)
         return _ensure_two_paragraphs(raw)
 
     def generate_continuation(
@@ -158,5 +158,5 @@ class Narrator:
         player_input: str,
     ) -> str:
         system, user = build_continuation_prompt(original_desire, recent_narration, player_input)
-        raw = self._generate(system, user, max_tokens=240, temperature=self.params.temperature)
+        raw = self._generate(system, user, max_tokens=340, temperature=self.params.temperature)
         return _clean_continuation(raw)
