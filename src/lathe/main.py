@@ -20,6 +20,7 @@ if sys.version_info < (3, 10):
     sys.stderr.write("Lathe requires Python 3.10+.\n")
     sys.exit(1)
 
+from . import __version__
 from .skeleton.__main__ import main as skeleton_main
 
 
@@ -28,7 +29,17 @@ def main(argv: list[str] | None = None) -> None:
         prog="lathe",
         description="Lathe — minimal local narrator game. Player names a concrete desire; Narrator opens with two AI paragraphs that honor it. Sandboxed by default on macOS for zero external packet leakage. Uses the strong abliterated model.",
     )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+        help="Show version number and exit.",
+    )
     subparsers = parser.add_subparsers(dest="cmd", required=False)
+
+    version_parser = subparsers.add_parser(
+        "version", help="Show version number and exit."
+    )
 
     new_parser = subparsers.add_parser(
         "new",
@@ -38,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # All the runtime flags are declared on "new" (and forwarded)
     new_parser.add_argument("--backend", choices=["ollama", "mlx", "llama-cpp"], default=None)
-    new_parser.add_argument("--model", default=None, help="Model for the Narrator (default: huihui_ai/gemma-4-abliterated:12b via ollama)")
+    new_parser.add_argument("--model", default=None, help="Model for the Narrator (default set in skeleton to a strong abliterated checkpoint)")
     new_parser.add_argument("--log-prompts", action="store_true")
     new_parser.add_argument("--debug", action="store_true")
     new_parser.add_argument("--temperature", type=float, default=None)
@@ -59,6 +70,10 @@ def main(argv: list[str] | None = None) -> None:
 
     # If no subcommand, treat as "new"
     args = parser.parse_args(argv)
+
+    if args.cmd == "version":
+        print(f"lathe {__version__}")
+        return
 
     if not args.cmd or args.cmd == "new":
         # Build argv list for the skeleton implementation (it owns the real logic)

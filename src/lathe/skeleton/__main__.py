@@ -21,6 +21,7 @@ if sys.version_info < (3, 10):
     sys.stderr.write("Python 3.10+ required.\n")
     sys.exit(1)
 
+from .. import __version__
 from ..llm import (
     get_client,
     detect_available_backend,
@@ -36,6 +37,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="lathe new",
         description="Player + Narrator skeleton. Concrete desire -> two-paragraph opening that respects it by paragraph 2. Sandboxed abliterated default.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+        help="Show version number and exit.",
     )
     parser.add_argument("--backend", choices=["ollama", "mlx", "llama-cpp"], default=None)
     parser.add_argument("--model", default=None)
