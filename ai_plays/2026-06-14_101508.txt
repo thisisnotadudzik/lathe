@@ -1,0 +1,83 @@
+
+>>> lathe new — 3-Beat Milestone
+    The Storyteller will first outline a 3-beat arc from your desire.
+    You will take exactly three in-game actions (one per beat).
+    After your third action a Judge will assess your performance.
+    The Narrator then delivers a conclusive epilogue and Game Over.
+    Special commands: :quit  :log
+
+
+(The new story begins with one concrete wish from you.)
+
+Describe something you want to occur in the story.
+Be as specific and concrete as you like (an object, an event, a meeting, a change...).
+
+Special commands at any time: :quit  :log
+
+
+(The Storyteller is outlining the arc...)
+
+
+--- Beat 1: Introduction ---
+
+You find yourself standing at the entrance of an immense, ethereal library that seems to stretch on forever into the cosmos. The air hums with an otherworldly energy, and the very walls appear to be woven from shimmering starlight. Towering shelves of glowing, translucent books stretch up and out in every direction, each tome pulsing softly with the essence of a thousand untold stories.
+
+As you take your first steps into this wondrous place, a warm, gentle voice speaks from beside you. "Welcome, traveler," says the librarian, her words echoing across the vast space. She's an androgynous being with skin like polished onyx, hair that flows like nebulae, and eyes that sparkle like distant galaxies. "This is the Cosmic Repository of Tales, a gathering place for stories from every corner of existence."
+
+The librarian hands you a slender, crystal bookmark. "Whenever you're ready to embark on your own journey, simply press this token against any book that calls to you. It will unlock the narrative within and transport you into its world." Her smile is warm and encouraging as she adds, "Feel free to explore these shelves at your leisure. But if you seek the legendary Edge of Story, where new tales are born and await eager readers... follow the path of golden light that winds through the central aisles."
+
+With that, the librarian steps back and nods toward the endless expanse of story-filled shelves, leaving you to ponder which ancient tome to explore first. The possibilities seem limitless, and yet, a sense of anticipation tugs at you, urging you to find the path of golden light and discover the secrets that lie beyond... What will you do?
+
+
+--- Beat 2: Trouble ---
+
+The librarian smiles knowingly, as if anticipating your question. "Indeed, there is a secluded corner perfect for contemplation," she says, gesturing toward a hidden nook between towering shelves. "Follow the path of golden light and take the second right. You'll find it just beyond the Celestial Chronicles."
+
+You make your way through the labyrinthine stacks, following the winding path of soft, pulsing light. As you turn the corner, the golden glow illuminates a cozy alcove, its walls lined with plush, star-patterned cushions in shades of indigo and violet. The air in this sanctuary is thick with the scent of old parchment and something sweeter, like the first whispers of a new tale.
+
+Seated on the cushions are numerous patrons, each lost in their own creative process. Some scribble furiously in leather-bound journals, while others speak their words aloud, watching as they take shape in shimmering, ethereal text that hovers before them. The atmosphere is one of focused intensity, yet also peaceful and supportive.
+
+You settle into the cushions, holding your crystal bookmark close. With a deep breath, you begin to craft your first sentence, seeking inspiration from the countless stories that surround you. As you work, however, an unsettling rumor catches your attention: whispers of a shadowy figure known as the Eraser who seeks to snuff out nascent tales for his own dark purposes.
+
+The librarian's warning about the veil of forgotten tales now takes on new weight. You realize that to reach the Edge of Story and bring your own narrative to life, you must first prove yourself worthy by piercing this impenetrable barrier with a compelling first sentence. But what if the Eraser intervenes, silencing your voice before it can be heard?
+
+With these concerns swirling in your mind, you must now decide how to proceed. Will you focus on crafting a powerful opening.
+
+
+--- Beat 3: Resolution ---
+
+Beat 3: Resolution / Curtain Drop
+
+As the final words of your opening sentence fade into the library's hallowed air, a profound stillness settles over you. The pulsing books and murmuring patrons seem to pause, as if holding their collective breath in anticipation. You feel a subtle vibration beneath your fingertips, a gentle thrumming that resonates deep within your core.
+
+Slowly, a shimmering glow begins to emanate from the spot where your bookmark rested against the golden path. The light grows brighter, taking on a soft, iridescent hue that reminds you of the first blush of dawn on a distant world. As it intensifies, the glow takes shape, coalescing into an archway of pure, luminescent energy.
+
+The librarian's voice echoes in your mind: "To reach the Edge of Story, you must shatter the veil of forgotten tales with the power of your narrative." Your opening sentence has done just that – pierced the impenetrable barrier and revealed the portal to the very threshold of creativity itself.
+
+Yet, as you rise to your feet, a shadow falls across the golden archway. The Eraser has appeared, his formless mass taking on a menacing, dark silhouette that seems to absorb the light around him. He regards you with an unblinking gaze, his presence both ancient and foreboding.
+
+"Theirs was a fleeting thought, lost in the vast expanse of time," the Eraser intones, his voice a chilling whisper that sends shivers down your spine. "Do not presume yours will endure any longer."
+
+With those ominous words, he extends a tendriled, shadowy hand toward you and the shimmering portal. You must now decide how to face this final challenge:
+
+Will you stand your ground and assert the worth of your story, ready to engage in a battle of creative wills with the Er.
+
+
+(The Judge is reviewing your performance...)
+
+
+--- Epilogue ---
+
+As your full sentence echoes through the library, a brilliant light bursts forth from the archway, enveloping you in its radiance. The Eraser recoils, his dark form dissipating like mist before the sun. With a final, triumphant whisper of "Story lives," the portal flares open, inviting you to step into the Edge of Story itself.
+
+You cross the threshold, and suddenly find yourself standing at the very precipice of creation, gazing out upon an endless expanse of untold narratives. The weight of your achievement settles upon you – you have pierced the veil and given birth to a new tale, one that will now take root in this cosmic garden of stories.
+
+Yet, as you bask in the glow of your triumph, a subtle ache begins to stir within you, a longing for something left behind. With a heavy heart, you realize that in order to bring your narrative to life, you had to surrender a cherished memory from your own life – a bittersweet cost that reflects the depth of your creative passion and the courage it took to assert the worth of your story against the Eraser's shadowy influence.
+
+As you gaze out upon the endless possibilities of the Edge of Story, you know that your tale will now flourish, connecting hearts across the cosmos. But in the quiet recesses of your mind, you also carry with you the memory of what was lost – a poignant reminder of the sacrifices that come with fulfilling one's creative destiny. With this bittersweet realization, your journey comes full circle, and the final curtain falls on your epic quest to.
+
+
+— Game Over —
+
+(You may use :log to review the full transcript of beats and your three actions.)
+

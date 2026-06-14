@@ -1,23 +1,16 @@
 """skeleton.__main__ — the real implementation behind `lathe new`.
 
-Handles:
-- Defaulting to the new abliterated model (richardyoung/qwen3-14b-abliterated:latest)
-- Strict sandboxed mode on macOS by default using `sandbox-exec -p <strict-unix-only-profile>`
-  on the *client* (the lathe python process that runs the player+narrator loop).
-  The profile denies all IP networking and only allows the private unix domain socket
-  used to reach the controlled ollama. This is the evolved form of the old "embed
-  ourselves so all ports but the needed comms are off" trick (replacing the deprecated
-  `-n no-network`).
-- The launcher (this process) starts the controlled Ollama (private uds) unsandboxed
-  for reliable bring-up with real 14B-class models, then spawns the client under the
-  seatbelt profile as a child process (so the user's shell prompt returns cleanly
-  when the game ends or errors, instead of the terminal seeing its direct child die).
-  The ollama binary itself is not forced under the client profile (it had bring-up
-  problems); the sandboxed client still cannot leak packets — the only allowed channel
-  is the uds.
-- In-process backends (mlx, .gguf) also run under the same client sandbox.
-- Hard crash (sys.exit) if no real model backend can be initialized at startup. No game without a model.
-  Runtime generation errors are reported but the process exits cleanly so the shell returns.
+For direct execution from Python code (recommended for AI self-play, no executable):
+
+    from lathe.skeleton import create_narrator, run_file_session
+    n = create_narrator(model="ollama-tag-or-/path/to.gguf", debug=True)
+    run_file_session(n, log_file="ai_plays/session.txt")
+
+See create_narrator for real model server details. The file/in-port channel
+(/tmp/lathe_in for moves, /tmp/lathe_view for output) lets you drive play
+by reading generated text and writing the next action.
+
+(The CLI below is for the `lathe` executable with full sandbox security.)
 """
 
 from __future__ import annotations
@@ -45,9 +38,133 @@ from ..llm import (
 )
 from .narrator import Narrator
 from .conversation import run_conversation
+from .server import run_server, run_file_session
+
+
+def create_narrator(
+    model: str | None = None,
+    proofreader_model: str | None = None,
+    editor_model: str | None = None,
+    storyteller_model: str | None = None,
+    judge_model: str | None = None,
+    debug: bool = False,
+    log_prompts: bool = False,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    repeat_penalty: float | None = None,
+    top_k: int | None = None,
+    max_tokens: int = 260,
+) -> Narrator:
+    """Create a Narrator configured for direct Python execution (no CLI/executable needed).
+
+    This is the straightforward API for playing the game by executing code.
+
+    Supports real model servers (ollama tag or local GGUF path).
+
+    Sub-agent models (for speed) default to sharing the main or proof client.
+
+    Example (direct execution with real model):
+
+        from lathe.skeleton import create_narrator, run_file_session
+        narrator = create_narrator(
+            model="/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf",  # or ollama tag
+            debug=True,
+            log_prompts=False,
+        )
+        run_file_session(
+            narrator,
+            move_path="/tmp/lathe_in",
+            view_path="/tmp/lathe_view",
+            log_file="ai_plays/my_session.txt",
+        )
+
+    Then the AI/player interacts via the files (cat the view, echo moves to in-port).
+    Exactly like using the lathe executable, but from pure Python code.
+    """
+    # Simple backend choice for direct use (bypasses full CLI/sandbox detection)
+    if model and model.endswith(".gguf"):
+        backend = "llama-cpp"
+        # Use the model's full training context (8192 for this Stheno) so we don't get the
+        # "n_ctx_seq (4096) < n_ctx_train (8192)" warning and actually utilize the model.
+        # Pass n_ctx and n_batch for better performance/compatibility with the GGUF.
+        client = get_client(backend, model, n_ctx=8192, n_batch=512)
+    else:
+        backend = "ollama"
+        client = get_client(backend, model)
+
+    try:
+        # The try is only needed for the non-gguf path in some error cases; gguf already created above.
+        if not model or not model.endswith(".gguf"):
+            client = get_client(backend, model)
+    except RuntimeError as e:
+        if "llama-cpp-python" in str(e):
+            raise RuntimeError(
+                f"{e}\n\n"
+                "To use a local GGUF model directly (as in create_narrator for AI self-play):\n"
+                "  cd /path/to/the-lathe-of-heaven-2/Lathe\n"
+                "  python -m pip install -e '.[llama_cpp]'\n"
+                "Or install just the dep: python -m pip install llama-cpp-python\n"
+                "Then re-run your python -c with the create_narrator call (no PYTHONPATH needed after editable install).\n"
+                "This will also fix the global 'lathe' command if using the same python/pip."
+            ) from e
+        raise
+
+    proof_client = None
+    if proofreader_model:
+        pback = "llama-cpp" if proofreader_model.endswith(".gguf") else "ollama"
+        proof_client = get_client(pback, proofreader_model)
+
+    edit_client = None
+    if editor_model:
+        eback = "llama-cpp" if editor_model.endswith(".gguf") else "ollama"
+        edit_client = get_client(eback, editor_model)
+    elif proof_client:
+        edit_client = proof_client
+
+    storyteller_client = None
+    if storyteller_model:
+        sback = "llama-cpp" if storyteller_model.endswith(".gguf") else "ollama"
+        storyteller_client = get_client(sback, storyteller_model)
+    elif proof_client:
+        storyteller_client = proof_client
+
+    judge_client = None
+    if judge_model:
+        jback = "llama-cpp" if judge_model.endswith(".gguf") else "ollama"
+        judge_client = get_client(jback, judge_model)
+    elif proof_client:
+        judge_client = proof_client
+    elif storyteller_client:
+        judge_client = storyteller_client
+
+    params = GenerationParams(
+        temperature=temperature if temperature is not None else 0.94,
+        top_p=top_p if top_p is not None else 0.92,
+        repeat_penalty=repeat_penalty if repeat_penalty is not None else 1.06,
+        top_k=top_k if top_k is not None else 64,
+        max_tokens=max_tokens,
+    )
+
+    return Narrator(
+        client,
+        proof_client=proof_client,
+        edit_client=edit_client,
+        storyteller_client=storyteller_client,
+        judge_client=judge_client,
+        params=params,
+        debug=debug,
+        log_prompts=log_prompts,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
+    raw_argv = list(argv) if argv is not None else None
+    is_server_mode = False
+    if raw_argv and raw_argv[0] in ("server", "new"):
+        if raw_argv[0] == "server":
+            is_server_mode = True
+        raw_argv = raw_argv[1:]
+
     parser = argparse.ArgumentParser(
         prog="lathe new",
         description="Player + Narrator skeleton. Concrete desire -> two-paragraph opening that respects it by paragraph 2. Sandboxed abliterated default.",
@@ -74,23 +191,102 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--ollama-cmd", default="ollama")
     parser.add_argument("--sandbox", action="store_true")
     parser.add_argument("--airgapped", action="store_true")  # compat only; treated as mlx + sandbox
+    parser.add_argument("--proofreader-model", default=None, help="Small/fast GGUF for Proofreader (e.g. IQ4_XS or Q2_K Stheno). Falls back to main if not provided.")
+    parser.add_argument("--editor-model", default=None, help="Small/fast GGUF for Editor. Falls back to proofreader or main.")
+    parser.add_argument("--storyteller-model", default=None, help="Small/fast model for the Storyteller (designs the 3-beat arc). Falls back to proofreader or main.")
+    parser.add_argument("--judge-model", default=None, help="Small/fast model for the Judge (assesses player performance for the epilogue). Falls back to proofreader or main.")
+    # For `lathe server` mode (TCP listener so external clients/scripts can connect and play turn-by-turn)
+    parser.add_argument("--host", default="0.0.0.0", help="Host to bind (server mode only).")
+    parser.add_argument("--port", type=int, default=7777, help="Port to listen on (server mode only). Connect with `nc localhost 7777` etc.")
+    # File-based autonomous player channel (for AI/background play without keeping a human or live socket in the I/O loop)
+    parser.add_argument("--file", action="store_true", help="Run with file player channel (writes player view + debug to --file-out / reads moves from --file-in). Allows the AI player to cat the state whenever ready and drop moves later. See server.py run_file_session.")
+    parser.add_argument("--file-in", default="/tmp/lathe_in", help="File/FIFO the autonomous player writes its in-game action (one line) to.")
+    parser.add_argument("--file-out", default="/tmp/lathe_view", help="File the engine writes the current player-facing text/prompts (and debug) to for the AI to read at leisure.")
+    parser.add_argument("--mock", action="store_true", help="Use MockClient (no real model load) for self-play, testing the file channel, 3-beat loop, editing, entities, judge/epilogue with the AI driving moves via files. Ideal for AI to play itself in any env.")
+    parser.add_argument("--log-file", default=None, help="Append only the clean non-debug story output (narration, beat text, epilogue, input prompts, Game Over) to this file. All [DEBUG] and agent prompts stay on the console (only if --debug). Use this to keep a directory of clean play transcripts for AI self-play sessions.")
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
-    enable_network_bubble()  # app-level bubble: whitelist only the ollama UDS; block other network calls. Run normal, control precisely. Complements (or replaces) OS sandbox for the "bubble" control.
+    # Debug logging (all the [DEBUG ...] agent activity, full prompts, entity dumps, etc.) is off by default.
+    # Non-story/debug output only appears when --debug is passed. Use --log-file for a clean transcript of the actual story.
+    debug_enabled = getattr(args, 'debug', False)
 
-    # The "new abliterated model" (current default ~14B Qwen3 ablit — strong creative/uncensored local)
-    # Sweet spot is ~7-14B abliterated (or MoE with similar active params) for quality vs. speed/memory on typical consumer Mac (M-series).
+    # --mock support for AI self-play / file-driven testing without any model or ollama.
+    # Lets the AI drive the exact 3-beat + editing + judge + epilogue + entity flow using files,
+    # choosing real reactive actions after inspecting the full debug in the view/log.
+    if getattr(args, "mock", False):
+        from ..llm import MockClient
+        client = MockClient("ai-self-play")
+        proof_client = MockClient("ai-proof")
+        edit_client = proof_client
+        storyteller_client = MockClient("ai-story")
+        judge_client = MockClient("ai-judge")
+        # Skip all backend, sandbox, ensure, etc. for self-play.
+        print(">>> lathe (MOCK mode for AI self-play via --file)")
+        print("    Using MockClient so no real model/ollama needed. Full 3-beat + editing + entities + judge/epilogue exercised.")
+        print("    File channel lets the AI read state (including all [DEBUG]) any time and write moves when ready.")
+        print("    Usage: python -m lathe.skeleton server --file --mock --debug   (or without 'server')")
+        print("    AI drives: read /tmp/lathe_view (accumulates story+debug) or /tmp/lathe_game.log , then echo 'action' > /tmp/lathe_in")
+        # Define _p early for mock (uses the module-level GenerationParams import to avoid shadowing)
+        def _p(temp=0.94, max_tokens=260, rp=1.06, tk=64, tp=0.92):
+            return GenerationParams(
+                temperature=args.temperature if args.temperature is not None else temp,
+                top_p=args.top_p if args.top_p is not None else tp,
+                repeat_penalty=args.repeat_penalty if args.repeat_penalty is not None else rp,
+                top_k=args.top_k if args.top_k is not None else tk,
+                max_tokens=max_tokens,
+            )
+        narrator_params = _p()
+        narrator = Narrator(
+            client,
+            proof_client=proof_client,
+            edit_client=edit_client,
+            storyteller_client=storyteller_client,
+            judge_client=judge_client,
+            params=narrator_params,
+            debug=debug_enabled
+        )
+        logf = getattr(args, "log_file", None)
+        if getattr(args, "file", False):
+            run_file_session(
+                narrator,
+                move_path=getattr(args, "file_in", "/tmp/lathe_in"),
+                view_path=getattr(args, "file_out", "/tmp/lathe_view"),
+                log_prompts=args.log_prompts,
+                log_file=logf,
+            )
+            return
+        elif is_server_mode:
+            run_server(
+                narrator,
+                host=getattr(args, "host", "0.0.0.0"),
+                port=getattr(args, "port", 7777),
+                log_prompts=args.log_prompts,
+                log_file=logf,
+            )
+            return
+        else:
+            # direct (non-file) mock run
+            run_conversation(narrator, log_prompts=args.log_prompts, log_file=logf)
+            return
+
+    else:
+        enable_network_bubble()  # app-level bubble...  (only for real backends)
+
+    # Default: L3-8B-Stheno-v3.2-Q6_K.gguf (local GGUF via llama-cpp) if the file exists on /Volumes/models/gguf.
+    # Arena testing showed it as the clear winner: jumps right into action with excellent quality; Q6 not much slower than Q4_K_M.
+    # Falls back to strong abliterated Ollama or MLX if no local GGUF. Sweet spot ~7-14B class for quality/speed on consumer Macs.
     # Recommended alternatives (SuperGrok Heavy suggestions + tested RP/creative abliterated/uncensored):
     #   huihui_ai/Qwen3.6-abliterated:35b   (Huihui-Qwen3.6-35B-A3B-abliterated, large high-quality)
     #   vanilj/midnight-miqu-70b-v1.5       (Midnight-Miqu/Rose, strong storytelling)
     #   fluffy/magnum-v4-27b                (Magnum-v4, reliable for narrative)
-    #   fluffy/l3-8b-stheno-v3.2            (Stheno v3.2, excellent RP/narrative)
+    #   fluffy/l3-8b-stheno-v3.2            (Stheno v3.2, excellent RP/narrative) -- Q6_K.gguf preferred
     #   moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF (Noromaid variants, uncensored RP)
     #   dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B (DavidAU Dark MOE uncensored)
-    # Use --model <tag> after `ollama pull <tag>`. Current default kept.
+    # Use --model /path/to/foo.gguf or `ollama pull <tag>`. Local GGUF default if present.
     DEFAULT_OLLAMA = "richardyoung/qwen3-14b-abliterated:latest"
     DEFAULT_MLX = "mlx-community/Llama-3.2-3B-Instruct-4bit"
+    DEFAULT_GGUF = "/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf"  # User's preferred default (excellent action, quality/speed balance; Q6 not much slower than Q4)
 
     already_sandboxed = os.environ.get("LATHE_SANDBOXED") == "1"
 
@@ -102,6 +298,10 @@ def main(argv: list[str] | None = None) -> None:
     # The outer process (unsandboxed) does the detection + ensure, then passes
     # explicit --backend/--model on the re-exec argv so the inner uses them.
     model = args.model
+    # Prefer the strong local GGUF default (Stheno Q6) if no --model given and the file exists.
+    # This makes the best arena-tested model the out-of-box experience for GGUF users.
+    if not model and os.path.exists(DEFAULT_GGUF):
+        model = DEFAULT_GGUF
     if (model or "").lower().endswith(".gguf"):
         backend = "llama-cpp"
     elif args.airgapped:
@@ -203,8 +403,44 @@ def main(argv: list[str] | None = None) -> None:
     print("    Sandboxed mode (strict no-packets via sandbox-exec -p profile) will be used on macOS for zero packet leakage.")
     print("    No IP packets (incl. localhost) from the *client* process; only unix domain socket for comms to the controlled ollama.")
     print("    (The ollama serve child is started from the outer process for reliable readiness with real models; the client under the profile cannot reach anything else.)")
-    print("    All story text is generated by the Narrator. Only the initial desire prompt is static.\n")
+    print("    3-beat milestone: Storyteller plans the arc, you take 3 actions, Judge assesses your play, Narrator delivers a conclusive epilogue + Game Over.\n")
     print("    (Children are cleaned up on exit; a model file-not-found will report the attempted HF URLs and exit cleanly (0) so you can keep going.)\n")
+
+    # Load optional smaller/faster models for the Editing phase (Proofreader + Editor) and the new milestone agents (Storyteller + Judge).
+    # Use --proofreader-model / --editor-model / --storyteller-model / --judge-model (e.g. the IQ4_XS / Q2_K / IQ2_M Stheno variants).
+    # Falls back to main model if not given. Different (small) models per agent keep the critics, planner, and judge fast while main generation stays high quality.
+    proof_client = None
+    edit_client = None
+    storyteller_client = None
+    judge_client = None
+
+    pr_model = getattr(args, "proofreader_model", None)
+    ed_model = getattr(args, "editor_model", None)
+    st_model = getattr(args, "storyteller_model", None)
+    ju_model = getattr(args, "judge_model", None)
+
+    if pr_model and os.path.exists(pr_model):
+        print(f"    Proofreader using fast model: {os.path.basename(pr_model)}")
+        proof_client = get_client("llama-cpp", pr_model)
+    if ed_model and os.path.exists(ed_model):
+        print(f"    Editor using fast model: {os.path.basename(ed_model)}")
+        edit_client = get_client("llama-cpp", ed_model)
+    elif proof_client:
+        edit_client = proof_client
+
+    if st_model and os.path.exists(st_model):
+        print(f"    Storyteller using fast model: {os.path.basename(st_model)}")
+        storyteller_client = get_client("llama-cpp", st_model)
+    elif proof_client:
+        storyteller_client = proof_client
+
+    if ju_model and os.path.exists(ju_model):
+        print(f"    Judge using fast model: {os.path.basename(ju_model)}")
+        judge_client = get_client("llama-cpp", ju_model)
+    elif proof_client:
+        judge_client = proof_client
+    elif storyteller_client:
+        judge_client = storyteller_client
 
     # === The sandbox (client) trick ===
     # On macOS we spawn the client under `sandbox-exec -p <strict profile>` as a child
@@ -373,12 +609,49 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     narrator_params = _p()
-    narrator = Narrator(client, params=narrator_params)
+    narrator = Narrator(
+        client,
+        proof_client=proof_client,
+        edit_client=edit_client,
+        storyteller_client=storyteller_client,
+        judge_client=judge_client,
+        params=narrator_params,
+        debug=debug_enabled
+    )
     if args.debug or os.environ.get("LATHE_DEBUG"):
         print(f"params: temp={narrator_params.temperature} rp={narrator_params.repeat_penalty} top_p={narrator_params.top_p} top_k={narrator_params.top_k}")
 
+    if is_server_mode:
+        if getattr(args, "file", False):
+            run_file_session(
+                narrator,
+                move_path=getattr(args, "file_in", "/tmp/lathe_in"),
+                view_path=getattr(args, "file_out", "/tmp/lathe_view"),
+                log_prompts=args.log_prompts,
+                log_file=getattr(args, "log_file", None),
+            )
+            return
+        run_server(
+            narrator,
+            host=getattr(args, "host", "0.0.0.0"),
+            port=getattr(args, "port", 7777),
+            log_prompts=args.log_prompts,
+            log_file=getattr(args, "log_file", None),
+        )
+        return
+
+    if getattr(args, "file", False):
+        run_file_session(
+            narrator,
+            move_path=getattr(args, "file_in", "/tmp/lathe_in"),
+            view_path=getattr(args, "file_out", "/tmp/lathe_view"),
+            log_prompts=args.log_prompts,
+            log_file=getattr(args, "log_file", None),
+        )
+        return
+
     try:
-        run_conversation(narrator, log_prompts=args.log_prompts)
+        run_conversation(narrator, log_prompts=args.log_prompts, log_file=getattr(args, "log_file", None))
     except RuntimeError as e:
         # Expected failure (e.g. ollama uds not reachable because server died or user needs to start manually).
         # Print the already-helpful message from llm.py without dumping the full internal traceback to the user.

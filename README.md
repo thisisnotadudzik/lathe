@@ -119,19 +119,19 @@ PYTHONPATH=src python -m lathe new
 For pure in-process (mlx or GGUF .gguf file), pass `--model /path/to/abliterated.gguf` or let detection pick; sandbox still applies where helpful.
 
 ### Model choices (sweet spot)
-Current default: `richardyoung/qwen3-14b-abliterated:latest` (14B abliterated Qwen3 — excellent creative/uncensored local performance).
+Current default (when local file present): `/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf` (arena winner — jumps right into action with excellent quality; Q6 not much slower than Q4_K_M. Auto-falls back to abliterated Ollama if the GGUF is missing).
 
 Recommended alternatives for testing (SuperGrok Heavy suggestions + popular RP/creative abliterated/uncensored models):
 - `huihui_ai/Qwen3.6-abliterated:35b` (Huihui-Qwen3.6-35B-A3B-abliterated, large high-quality)
 - `vanilj/midnight-miqu-70b-v1.5` (Midnight-Miqu/Rose, strong storytelling/RP)
 - `fluffy/magnum-v4-27b` (Magnum-v4, reliable narrative)
-- `fluffy/l3-8b-stheno-v3.2` (Stheno v3.2, excellent for roleplay/narrative)
+- `fluffy/l3-8b-stheno-v3.2` (Stheno v3.2, excellent for roleplay/narrative) — Q6_K.gguf is the new default
 - `moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF` (Noromaid variants, uncensored RP)
 - `dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B` (DavidAU Dark MOE uncensored collections)
 
 Also solid: `huihui-ai/gemma-2-9b-abliterated`, Granite 8B heretic/ablit forks.
 
-Just pass `--model <that-tag>` (after `ollama pull <tag>`). The 14B Qwen3 remains the default. Use --no-auto-ollama + manual UDS ollama serve if auto-start conflicts with your main Ollama. Larger models may be slower/heavier; smaller faster for testing the narrative flow.
+Just pass `--model /path/to/foo.gguf` or `--model <that-tag>` (after `ollama pull <tag>`). Local Stheno Q6 GGUF is preferred when present. Use --no-auto-ollama + manual UDS ollama serve if auto-start conflicts with your main Ollama. Larger models may be slower/heavier; test via `lathe arena` or direct `--model`. Larger models may be slower/heavier; smaller faster for testing the narrative flow.
 
 ### Stopping Ollama from relaunching (macOS launch agents)
 Ollama often installs launch agents (plist files) that automatically restart the server on the default port 11434, even if you quit the app or kill processes. This is why "Ollama keeps relaunching" and you get "bind: address already in use" even with no desktop app.

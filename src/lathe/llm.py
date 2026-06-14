@@ -537,17 +537,21 @@ def _resolve_gguf_model(model: str) -> str:
     local_store = "/Volumes/models/gguf"
     if os.path.isdir(local_store):
         lower = model.lower()
-        tokens = set(t for t in (lower.split(":")[-1], lower.rsplit("/", 1)[-1], lower) if t)
-        # also pull quant-like substrings (Q4_K_M, Q8_0 etc)
+        # Require both a name-ish token (noromaid, mistralrp, etc) AND a quant-ish token for a confident local hit.
+        name_tokens = [t for t in lower.replace("-", " ").replace("_", " ").split() if len(t) > 4 and not t.startswith("http")]
         import re
-        qmatch = re.search(r'(q\d[^/\\s]*)', lower)
-        if qmatch:
-            tokens.add(qmatch.group(1))
+        qmatch = re.search(r'q[0-9][^/\\s.]*', lower)
+        quant_tok = qmatch.group(0) if qmatch else None
         for f in os.listdir(local_store):
             fl = f.lower()
             if not fl.endswith(".gguf"):
                 continue
-            if any(t in fl for t in tokens if len(t) > 3):
+            has_name = any(nt in fl for nt in name_tokens if len(nt) > 4)
+            has_quant = (quant_tok and quant_tok in fl) or any(q in fl for q in ("q4", "q5", "q6", "q8") if q in lower)
+            if has_name and has_quant:
+                return os.path.join(local_store, f)
+            # fallback: if the spec literally contains the stored basename without extension
+            if fl.replace(".gguf", "") in lower.replace(".gguf", ""):
                 return os.path.join(local_store, f)
 
     # Not a direct local file. Treat as HF repo spec (possibly with :quant shorthand).
@@ -790,7 +794,50 @@ class MockClient(LLMClient):
         self.call_count += 1
         text = (user or "").lower() + " " + (system or "").lower()
 
-        # crude extraction of desire-ish phrases from the user prompt
+        # Support the editing phase and entity resolution so tests exercise the real
+        # Proofreader -> Editor loop (with quick APPROVED) and abstract entity machinery.
+        if "proofreader" in text or "you are only the proofreader" in text or "approved" in (user or "").lower()[:200]:
+            # For critic calls in _do_editing_phase: terminate quickly like a happy real Proofreader.
+            # (Occasionally returning ISSUES would test the loop more, but stable APPROVED keeps
+            # test output predictable while still running the full _do_editing_phase + debug paths.)
+            return "APPROVED"
+
+        if "entity resolution" in text or ("current memory" in text and "id:" in text.lower()) or "reconcile entities" in text:
+            # Return a minimal but well-formed resolution that includes player + a desire-derived
+            # entity when the desire mentions one (e.g. dragon). This exercises _resolve_entities,
+            # _parse_resolution, the merge, _ensure_player, and entity_context in editing.
+            # The caller passes the real desire in the prompt, so we can surface it.
+            quoted = re.findall(r'"([^"]{5,120})"', user or "")
+            desire = quoted[-1].strip() if quoted else ""
+            if "dragon" in (desire + text).lower():
+                return (
+                    "ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you\n"
+                    "ID: dragon | DESC: The mighty dragon the protagonist desires to fight and confront. | FACTS: terrorizes villages; hoards treasure; ancient | MENTIONS: dragon, the beast, wyrm"
+                )
+            return (
+                "ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you"
+            )
+
+        # Support for the 3-beat milestone agents so we can self-play and test the full structure with mocks.
+        if "storyteller" in text or "beat 1:" in text or "create a 3-beat plan" in text or "you are the storyteller" in text:
+            quoted = re.findall(r'"([^"]{5,120})"', user or "")
+            desire = quoted[-1].strip() if quoted else "the event occurs"
+            return f"""BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'."""
+
+        if "judge" in text or "you are the judge" in text or "assessment:" in text.lower() or "epilogue_tone" in text.lower() or "you evaluate the player's performance" in text:
+            quoted = re.findall(r'"([^"]{5,120})"', user or "")
+            desire = quoted[-1].strip() if quoted else "the event occurs"
+            return f"""ASSESSMENT: The player showed a preference for clever, non-violent, or witty approaches over brute force. They engaged with the beats by trying to understand the world and the entities before acting decisively. This added style, depth, and unexpected turns to the story rather than a straightforward confrontation. Performance: clever and story-improving protagonist who values wit and understanding.
+
+EPILOGUE_TONE: ironic and redemptive
+
+CONSEQUENCES: The original desire is fulfilled, but not in the most obvious way. Through the player's choices the central conflict is resolved with a twist that reflects their clever style - the goal is achieved or transformed in a memorable, slightly humorous or poignant manner. There is a cost (loss of anonymity, a changed perspective, or a new responsibility), but the player emerges as a better or more interesting legend than a simple warrior would have."""
+
+        # crude extraction of desire-ish phrases from the user prompt (for normal narrator generations)
         desire = ""
         # Prefer a quoted phrase that looks like the actual player desire (the one
         # after "said this concrete thing" or similar). This keeps mock continuations
