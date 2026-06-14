@@ -126,7 +126,12 @@ Launch the server code (in background in your real shell if possible; use `! ` p
    - Record findings (new items for ISSUES.md, improvements to prompts, normalizers, etc.).
 
 6. **Post-game**:
-   - The files persist the full record (view + log). Use `cat /tmp/lathe_game.log` or read_file for later analysis.
+   - **Per-story folder organization** (updated convention for each play): Logs and artifacts for every self-play are now collected under a dedicated folder `ai_plays/YYYY-MM-DD_HHMMSS/` (timestamp from launch). This keeps stories self-contained, easy to review, git-commit, and iterate on.
+     - `transcript.txt`: the clean non-debug story log (banner, "Player (initial desire): ...", all three "Player: [your action]" lines, Judge ASSESSMENT block, Epilogue, Game Over). This is what `run_file_session(..., log_file=...)` writes.
+     - `debug.log`: full debug output (everything printed, including all [DEBUG STORYTELLER/ENTITY/PROOFREADER/EDITOR/JUDGE/NARRATOR] prompts and responses, entity memory, editing rounds).
+     - `view.txt`: copy of the live player view (`/tmp/lathe_view` during the run) for the rich debug + story as the "AI player" sees it.
+     - `reflections.md`: your (Grok's) own post-play thoughts — why you chose that particular desire/prompt, how the story and your 3 choices felt, what it revealed about what *you* want, any surprises in the Judge/Epilogue reflection of your "style", and notes on the logs/structure.
+   - Example folder from a recent play: `ai_plays/2026-06-14_153734/` (contains transcript.txt, debug.log, view.txt, reflections.md).
    - Update this workflow file with what worked (e.g. "best to re-read full log each time, not just view; choose actions that reference prior elements to test entity merge").
    - If issues found, add to ISSUES.md (user will review occasionally).
    - Use `todo_write` to track "current play session: beat X, last action Y, open questions Z".

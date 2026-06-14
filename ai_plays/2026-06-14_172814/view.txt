@@ -1,0 +1,736 @@
+[file session] in-port (move): /tmp/lathe_in
+[file session] out file (view): /tmp/lathe_view
+[file session] Autonomous/AI player: cat/tail the view (or /tmp/lathe_game.log for *all* debug + story) any time.
+[file session] To send your move (play yourself): echo 'the exact action text' > the in-port
+[file session] The server blocks on the in-port until a move is sent. Game can idle for hours/days while you do other work.
+
+>>> lathe new — 3-Beat Milestone
+    The Storyteller will first outline a 3-beat arc from your desire.
+    You will take exactly three in-game actions (one per beat).
+    After your third action a Judge will assess your performance.
+    The Narrator then delivers a conclusive epilogue and Game Over.
+    Special commands: :quit  :log
+
+
+(The new story begins with one concrete wish from you.)
+
+Describe something you want to occur in the story.
+Be as specific and concrete as you like (an object, an event, a meeting, a change...).
+
+Special commands at any time: :quit  :log
+
+
+> 
+>>> AWAITING ACTION: write one line to the move *port* to advance this beat.
+>>> (in-port / move: /tmp/lathe_in — echo 'your action' > /tmp/lathe_in)
+Player (initial desire): I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+(The Storyteller is outlining the arc...)
+
+[DEBUG CONVERSATION] Invoking Storyteller with desire for 3-beat plan (plan will be injected into all Proofreader/Editor calls for this beat).
+[DEBUG STORYTELLER PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are the Storyteller. Your job is to outline a satisfying, self-contained 3-beat interactive story arc in the second person based solely on the player's concrete desire. The beats must introduce entities, create rising trouble, and reach a decisive curtain-drop. Crucially, the plan must allow genuine player agency: the trouble and resolution can and should be influenced by the player's specific choices and style of play in earlier beats. Do not railroad. Keep descriptions high-level.
+
+USER:
+The player wants a story in which this occurs: "I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds."
+
+Create a 3-beat plan. Output ONLY in this exact format, nothing else:
+
+BEAT 1: Introduction of all key characters and entities relevant to the desire. The player will be presented with an innocuous first action opportunity (greet someone, open a door, examine an object, accept an invitation, etc.) that begins their engagement naturally.
+
+BEAT 2: Trouble is introduced. A clear obstacle or challenge to the player's goal appears, requiring decisive action. The exact nature or difficulty of the trouble should be able to shift based on what the player did (or failed to do) in Beat 1.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat will be the decisive, story-closing move (victory, heroic sacrifice, tragic failure, quiet acceptance, drinking the cup, kissing the girl, falling asleep after the ordeal, etc.). Describe how the outcome can vary (triumph with cost, defeat with dignity, ironic twist, calm after storm) depending on the player's performance across the first two beats. The desire must be addressed, but not necessarily granted cleanly.
+
+Example format for a dragon desire:
+BEAT 1: ...
+
+BEAT 2: ...
+
+BEAT 3: ...
+
+PARAMS: temperature=0.55 top_p=0.9 max_tokens=280 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG STORYTELLER] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+[DEBUG STORYTELLER] Beat 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an ...
+[DEBUG STORYTELLER] Beat 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal it...
+[DEBUG STORYTELLER] Beat 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior ch...
+[DEBUG ENTITY_RESOLUTION PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are an expert entity resolution and coreference system for ongoing fiction. Your only job is to maintain a stable, abstract memory of entities across turns. Match mentions to memory by deep semantics, role in the desire, and descriptive fit -- never by exact surface strings or names. This is the 'AI for everything' approach: you perform the hard coreference, aliasing, and identity work that brittle code cannot. IDs are internal opaque handles only; they must never appear in the story text itself. The player entity (always id='player') is special and must be preserved.
+
+USER:
+Desire context: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+CURRENT MEMORY (abstract entities -- match semantically, do not rely on names):
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS:  | MENTIONS: You, you
+
+NEW TEXT (or desire seed text):
+Storyteller plan for desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Reconcile entities referenced or strongly implied in the NEW TEXT with CURRENT MEMORY.
+Rules:
+- id 'player' is canonical for the protagonist/reader character. Map EVERY reference to the main actor   ('You', 'you', 'the hero', 'the adventurer', or even mistaken names like 'Kieran' or 'the reader') to id=player.   Its DESC must emphasize: always narrated in second person as 'You' (or 'you' in normal sentence flow); never a proper name or 'the reader'. The rule is strict second person only — no names, no 'the reader', no third person for the protagonist.
+- **Desire entities (critical)**: If the desire or text centers on interacting with a key thing (e.g. 'fight a dragon', a lock that must be opened, a creature or person), always ensure a distinct entity entry for it with a short role ID like 'dragon' or 'beast'. Explicitly link its DESC to the player's goal from the desire. Extract it even on the initial desire-only seed text so the editing agents see it in memory and can enforce its presence.
+- Match by meaning and story role: 'the great red beast' or 'the wyrm' in a dragon-desire context matches the prior dragon entity.   'the cloaked stranger' matches a prior 'E2' if descriptions/roles align.
+- On match: extend FACTS with any new true information; append novel surface MENTIONS; refine DESC only to make it more accurate while keeping prior info.
+- On no good match: invent a short stable internal ID (prefer descriptive like 'dragon', 'blacksmith', 'cave-mouth' or 'e3'; IDs are never story content).
+- Never drop prior facts or mentions. Accumulate.
+- Output ONLY the reconciled memory as lines in this exact format (one entity per line). No other text, no headers, no explanations:
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you'). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS: wants to fight a dragon; carrying a torch | MENTIONS: You, you, the adventurer
+ID: dragon | DESC: A fierce red dragon the protagonist seeks to confront. | FACTS: guards a hoard; breathes fire; ancient and cunning | MENTIONS: the dragon, the wyrm, the beast, Skarath
+If the text has no significant entities, output nothing after the rules.
+
+PARAMS: temperature=0.18 top_p=0.9 max_tokens=320 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG ENTITY_RESOLUTION] Response (len=362): ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you
+ID: dragon | DESC: The mighty dragon the protagonist desires to fight and confront. | FACTS: terrorizes villages; hoards treasure; ancient | MENTIONS: dragon, the beast, wyrm
+[DEBUG ENTITY] Resolution raw preview: ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you ID: dragon | DESC: The mighty dr...
+[DEBUG ENTITY] Resolved entities: ['player']
+
+--- Beat 1: Introduction ---
+
+[DEBUG CONVERSATION] Generating Beat 1 (plan context + previous action will be in Proofreader/Editor prompts).
+[DEBUG NARRATOR PROMPT] === PROMPT (debug) ===
+SYSTEM:
+You are the narrator of an original story. You MUST write in the second person ('You did this...'). The protagonist is ALWAYS 'You' — never use any specific name for the main character or refer to 'the reader'. You are concrete before you are atmospheric. Everything you write could only belong to this story.
+
+USER:
+STORYTELLER PLAN - BEAT 1 (Introduction / innocuous entry):
+All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+Story so far (previous beats and player actions):
+
+
+Write the narration for Beat 1. Follow the Storyteller's description for this beat exactly. Advance the situation using the player's previous action where relevant. End the beat's text at a clear moment where the player must now take their action for *this* beat (innocuous first action in beat 1; decisive response to trouble in beat 2; the final curtain-dropping act in beat 3). Do not resolve the player's current choice yourself.
+
+PARAMS: temperature=0.94 top_p=0.92 max_tokens=380 repeat_penalty=1.06 top_k=64
+=== END ===
+
+[DEBUG NARRATOR] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+[DEBUG EDIT] Round 1: Starting proofreading on current text (len=927 chars)
+[DEBUG PROOFREADER PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are a careful proofreader and story editor for original fiction. You are concise, specific, and gentle. You only suggest changes for clear, objective problems. You preserve the author's voice, register, and intent. You do not rewrite for style or add new ideas.
+
+USER:
+Known entities (abstract memory; IDs internal only; do not contradict; player must ONLY be referred to as 'You' in narration):
+- player: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | SEEN AS: You, you
+
+Original player desire (keep in mind for consistency):
+I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+Generated text to review:
+
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+You are ONLY the proofreader. Do not write any new story text or continue the narrative. Your ONLY output must be in this exact format, nothing else:
+
+APPROVED
+
+or
+
+ISSUES:
+- 1. [specific problem, quote the exact bad sentence, e.g. 'The text uses "the reader" or "Kieran" instead of "You", and there is no dragon or fighting despite the desire.']
+- 2. ...
+SUGGESTED REVISION:
+[the FULL revised version of the generated text ONLY, with fixes applied, same voice and length]
+
+Be a strict, pedantic critic. Do not approve if there are ANY issues. Quote evidence. The protagonist MUST be addressed as 'You' throughout — any name like 'Kieran' for the main character or 'the reader' (or third-person 'he'/'the hero') is an error. Stay in second person. Normal English capitalization applies ('You opened the door. Then you saw the dragon. It roared at you.'). Only flag casing if it creates an obvious break (e.g. sentence-start 'you' after a period that should be 'You', or inconsistent voice). The desire (e.g. fighting a dragon) must be present and advanced in the text.
+Entity memory (prepended above) is the source of truth: for every significant entity mention in the generated text, confirm it aligns to a known memory ID by semantics without contradictions or new facts that erase prior ones. Flag unresolved mentions or violations of the 'You'-only player rule.
+
+
+STORYTELLER PLAN (you must enforce this):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+CURRENT BEAT: 1
+STORY STRUCTURE CHECK: The generated text MUST follow the Storyteller's assigned content for this exact beat. It must introduce the right entities in beat 1, present a real obstacle in beat 2, and set up a decisive curtain-drop action in beat 3. Previous player actions must visibly affect the current situation and the nature of the trouble or resolution. Do not approve if the text ignores the plan, removes agency, or fails to leave the player with a clear decision point appropriate to the beat.
+CRITICAL AGENCY CHECK: The text must end by placing the player in a concrete, actionable situation that demands an immediate response or decision (sudden obstacle or threat with stakes, choice between visible paths/consequences, NPC directly engaging You, discovery that must be acted on now, etc.). Vague closers such as 'the weight of destiny presses upon your shoulders', 'you feel purpose', or simply walking onward with no specific hook to engage are failures — they leave the player with nothing better than 'keep walking'. If the ending lacks a clear 'what will You do right now?' beat, flag it with a quote of the weak closer and require the SUGGESTED REVISION to insert a tangible, playable hook while preserving voice and length. Do not approve until this is fixed.
+
+PARAMS: temperature=0.35 top_p=0.9 max_tokens=280 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG PROOFREADER] Response (len=8): APPROVED
+[DEBUG EDIT] Proofreader satisfied after 1 round(s).
+[DEBUG ENTITY_RESOLUTION PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are an expert entity resolution and coreference system for ongoing fiction. Your only job is to maintain a stable, abstract memory of entities across turns. Match mentions to memory by deep semantics, role in the desire, and descriptive fit -- never by exact surface strings or names. This is the 'AI for everything' approach: you perform the hard coreference, aliasing, and identity work that brittle code cannot. IDs are internal opaque handles only; they must never appear in the story text itself. The player entity (always id='player') is special and must be preserved.
+
+USER:
+Desire context: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+CURRENT MEMORY (abstract entities -- match semantically, do not rely on names):
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS:  | MENTIONS: You, you
+
+NEW TEXT (or desire seed text):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Reconcile entities referenced or strongly implied in the NEW TEXT with CURRENT MEMORY.
+Rules:
+- id 'player' is canonical for the protagonist/reader character. Map EVERY reference to the main actor   ('You', 'you', 'the hero', 'the adventurer', or even mistaken names like 'Kieran' or 'the reader') to id=player.   Its DESC must emphasize: always narrated in second person as 'You' (or 'you' in normal sentence flow); never a proper name or 'the reader'. The rule is strict second person only — no names, no 'the reader', no third person for the protagonist.
+- **Desire entities (critical)**: If the desire or text centers on interacting with a key thing (e.g. 'fight a dragon', a lock that must be opened, a creature or person), always ensure a distinct entity entry for it with a short role ID like 'dragon' or 'beast'. Explicitly link its DESC to the player's goal from the desire. Extract it even on the initial desire-only seed text so the editing agents see it in memory and can enforce its presence.
+- Match by meaning and story role: 'the great red beast' or 'the wyrm' in a dragon-desire context matches the prior dragon entity.   'the cloaked stranger' matches a prior 'E2' if descriptions/roles align.
+- On match: extend FACTS with any new true information; append novel surface MENTIONS; refine DESC only to make it more accurate while keeping prior info.
+- On no good match: invent a short stable internal ID (prefer descriptive like 'dragon', 'blacksmith', 'cave-mouth' or 'e3'; IDs are never story content).
+- Never drop prior facts or mentions. Accumulate.
+- Output ONLY the reconciled memory as lines in this exact format (one entity per line). No other text, no headers, no explanations:
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you'). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS: wants to fight a dragon; carrying a torch | MENTIONS: You, you, the adventurer
+ID: dragon | DESC: A fierce red dragon the protagonist seeks to confront. | FACTS: guards a hoard; breathes fire; ancient and cunning | MENTIONS: the dragon, the wyrm, the beast, Skarath
+If the text has no significant entities, output nothing after the rules.
+
+PARAMS: temperature=0.18 top_p=0.9 max_tokens=320 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG ENTITY_RESOLUTION] Response (len=362): ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you
+ID: dragon | DESC: The mighty dragon the protagonist desires to fight and confront. | FACTS: terrorizes villages; hoards treasure; ancient | MENTIONS: dragon, the beast, wyrm
+[DEBUG ENTITY] Resolution raw preview: ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you ID: dragon | DESC: The mighty dr...
+[DEBUG ENTITY] Resolved entities: ['player']
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+
+> 
+>>> AWAITING ACTION: write one line to the move *port* to advance this beat.
+>>> (in-port / move: /tmp/lathe_in — echo 'your action' > /tmp/lathe_in)
+
+--- Beat 2: Trouble ---
+
+[DEBUG CONVERSATION] Generating Beat 2 (plan context + previous action will be in Proofreader/Editor prompts).
+[DEBUG NARRATOR PROMPT] === PROMPT (debug) ===
+SYSTEM:
+You are the narrator of an original story. You MUST write in the second person ('You did this...'). The protagonist is ALWAYS 'You' — never use any specific name for the main character or refer to 'the reader'. You are concrete before you are atmospheric. Everything you write could only belong to this story.
+
+USER:
+STORYTELLER PLAN - BEAT 2 (Trouble / decisive obstacle):
+Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+Story so far (previous beats and player actions):
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Player: I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening.
+
+The player just did this in the previous beat: "I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening."
+
+Acknowledge the concrete outcome of that action as you open the current beat. Write the narration for Beat 2. Follow the Storyteller's description for this beat exactly. Advance the situation using the player's previous action where relevant. End the beat's text at a clear moment where the player must now take their action for *this* beat (innocuous first action in beat 1; decisive response to trouble in beat 2; the final curtain-dropping act in beat 3). Do not resolve the player's current choice yourself.
+
+PARAMS: temperature=0.94 top_p=0.92 max_tokens=380 repeat_penalty=1.06 top_k=64
+=== END ===
+
+[DEBUG NARRATOR] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+[DEBUG EDIT] Round 1: Starting proofreading on current text (len=927 chars)
+[DEBUG PROOFREADER PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are a careful proofreader and story editor for original fiction. You are concise, specific, and gentle. You only suggest changes for clear, objective problems. You preserve the author's voice, register, and intent. You do not rewrite for style or add new ideas.
+
+USER:
+Known entities (abstract memory; IDs internal only; do not contradict; player must ONLY be referred to as 'You' in narration):
+- player: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | SEEN AS: You, you
+
+Original player desire (keep in mind for consistency):
+I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+Story so far (for flow and continuity checks):
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Player: I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening.
+
+Generated text to review:
+
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+You are ONLY the proofreader. Do not write any new story text or continue the narrative. Your ONLY output must be in this exact format, nothing else:
+
+APPROVED
+
+or
+
+ISSUES:
+- 1. [specific problem, quote the exact bad sentence, e.g. 'The text uses "the reader" or "Kieran" instead of "You", and there is no dragon or fighting despite the desire.']
+- 2. ...
+SUGGESTED REVISION:
+[the FULL revised version of the generated text ONLY, with fixes applied, same voice and length]
+
+Be a strict, pedantic critic. Do not approve if there are ANY issues. Quote evidence. The protagonist MUST be addressed as 'You' throughout — any name like 'Kieran' for the main character or 'the reader' (or third-person 'he'/'the hero') is an error. Stay in second person. Normal English capitalization applies ('You opened the door. Then you saw the dragon. It roared at you.'). Only flag casing if it creates an obvious break (e.g. sentence-start 'you' after a period that should be 'You', or inconsistent voice). The desire (e.g. fighting a dragon) must be present and advanced in the text.
+Entity memory (prepended above) is the source of truth: for every significant entity mention in the generated text, confirm it aligns to a known memory ID by semantics without contradictions or new facts that erase prior ones. Flag unresolved mentions or violations of the 'You'-only player rule.
+
+
+STORYTELLER PLAN (you must enforce this):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+CURRENT BEAT: 2
+STORY STRUCTURE CHECK: The generated text MUST follow the Storyteller's assigned content for this exact beat. It must introduce the right entities in beat 1, present a real obstacle in beat 2, and set up a decisive curtain-drop action in beat 3. Previous player actions must visibly affect the current situation and the nature of the trouble or resolution. Do not approve if the text ignores the plan, removes agency, or fails to leave the player with a clear decision point appropriate to the beat.
+CRITICAL AGENCY CHECK: The text must end by placing the player in a concrete, actionable situation that demands an immediate response or decision (sudden obstacle or threat with stakes, choice between visible paths/consequences, NPC directly engaging You, discovery that must be acted on now, etc.). Vague closers such as 'the weight of destiny presses upon your shoulders', 'you feel purpose', or simply walking onward with no specific hook to engage are failures — they leave the player with nothing better than 'keep walking'. If the ending lacks a clear 'what will You do right now?' beat, flag it with a quote of the weak closer and require the SUGGESTED REVISION to insert a tangible, playable hook while preserving voice and length. Do not approve until this is fixed.
+
+PARAMS: temperature=0.35 top_p=0.9 max_tokens=280 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG PROOFREADER] Response (len=8): APPROVED
+[DEBUG EDIT] Proofreader satisfied after 1 round(s).
+[DEBUG ENTITY_RESOLUTION PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are an expert entity resolution and coreference system for ongoing fiction. Your only job is to maintain a stable, abstract memory of entities across turns. Match mentions to memory by deep semantics, role in the desire, and descriptive fit -- never by exact surface strings or names. This is the 'AI for everything' approach: you perform the hard coreference, aliasing, and identity work that brittle code cannot. IDs are internal opaque handles only; they must never appear in the story text itself. The player entity (always id='player') is special and must be preserved.
+
+USER:
+Desire context: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+CURRENT MEMORY (abstract entities -- match semantically, do not rely on names):
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS:  | MENTIONS: You, you
+
+NEW TEXT (or desire seed text):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Reconcile entities referenced or strongly implied in the NEW TEXT with CURRENT MEMORY.
+Rules:
+- id 'player' is canonical for the protagonist/reader character. Map EVERY reference to the main actor   ('You', 'you', 'the hero', 'the adventurer', or even mistaken names like 'Kieran' or 'the reader') to id=player.   Its DESC must emphasize: always narrated in second person as 'You' (or 'you' in normal sentence flow); never a proper name or 'the reader'. The rule is strict second person only — no names, no 'the reader', no third person for the protagonist.
+- **Desire entities (critical)**: If the desire or text centers on interacting with a key thing (e.g. 'fight a dragon', a lock that must be opened, a creature or person), always ensure a distinct entity entry for it with a short role ID like 'dragon' or 'beast'. Explicitly link its DESC to the player's goal from the desire. Extract it even on the initial desire-only seed text so the editing agents see it in memory and can enforce its presence.
+- Match by meaning and story role: 'the great red beast' or 'the wyrm' in a dragon-desire context matches the prior dragon entity.   'the cloaked stranger' matches a prior 'E2' if descriptions/roles align.
+- On match: extend FACTS with any new true information; append novel surface MENTIONS; refine DESC only to make it more accurate while keeping prior info.
+- On no good match: invent a short stable internal ID (prefer descriptive like 'dragon', 'blacksmith', 'cave-mouth' or 'e3'; IDs are never story content).
+- Never drop prior facts or mentions. Accumulate.
+- Output ONLY the reconciled memory as lines in this exact format (one entity per line). No other text, no headers, no explanations:
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you'). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS: wants to fight a dragon; carrying a torch | MENTIONS: You, you, the adventurer
+ID: dragon | DESC: A fierce red dragon the protagonist seeks to confront. | FACTS: guards a hoard; breathes fire; ancient and cunning | MENTIONS: the dragon, the wyrm, the beast, Skarath
+If the text has no significant entities, output nothing after the rules.
+
+PARAMS: temperature=0.18 top_p=0.9 max_tokens=320 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG ENTITY_RESOLUTION] Response (len=362): ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you
+ID: dragon | DESC: The mighty dragon the protagonist desires to fight and confront. | FACTS: terrorizes villages; hoards treasure; ancient | MENTIONS: dragon, the beast, wyrm
+[DEBUG ENTITY] Resolution raw preview: ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you ID: dragon | DESC: The mighty dr...
+[DEBUG ENTITY] Resolved entities: ['player']
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+
+> 
+>>> AWAITING ACTION: write one line to the move *port* to advance this beat.
+>>> (in-port / move: /tmp/lathe_in — echo 'your action' > /tmp/lathe_in)
+
+--- Beat 3: Resolution ---
+
+[DEBUG CONVERSATION] Generating Beat 3 (plan context + previous action will be in Proofreader/Editor prompts).
+[DEBUG NARRATOR PROMPT] === PROMPT (debug) ===
+SYSTEM:
+You are the narrator of an original story. You MUST write in the second person ('You did this...'). The protagonist is ALWAYS 'You' — never use any specific name for the main character or refer to 'the reader'. You are concrete before you are atmospheric. Everything you write could only belong to this story.
+
+USER:
+STORYTELLER PLAN - BEAT 3 (Resolution / curtain drop):
+Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Story so far (previous beats and player actions):
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+[Beat 2]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+
+The player just did this in the previous beat: "I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways."
+
+Acknowledge the concrete outcome of that action as you open the current beat. Write the narration for Beat 3. Follow the Storyteller's description for this beat exactly. Advance the situation using the player's previous action where relevant. End the beat's text at a clear moment where the player must now take their action for *this* beat (innocuous first action in beat 1; decisive response to trouble in beat 2; the final curtain-dropping act in beat 3). Do not resolve the player's current choice yourself.
+
+PARAMS: temperature=0.94 top_p=0.92 max_tokens=380 repeat_penalty=1.06 top_k=64
+=== END ===
+
+[DEBUG NARRATOR] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+[DEBUG EDIT] Round 1: Starting proofreading on current text (len=927 chars)
+[DEBUG PROOFREADER PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are a careful proofreader and story editor for original fiction. You are concise, specific, and gentle. You only suggest changes for clear, objective problems. You preserve the author's voice, register, and intent. You do not rewrite for style or add new ideas.
+
+USER:
+Known entities (abstract memory; IDs internal only; do not contradict; player must ONLY be referred to as 'You' in narration):
+- player: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | SEEN AS: You, you
+
+Original player desire (keep in mind for consistency):
+I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+Story so far (for flow and continuity checks):
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+[Beat 2]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+
+Generated text to review:
+
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+You are ONLY the proofreader. Do not write any new story text or continue the narrative. Your ONLY output must be in this exact format, nothing else:
+
+APPROVED
+
+or
+
+ISSUES:
+- 1. [specific problem, quote the exact bad sentence, e.g. 'The text uses "the reader" or "Kieran" instead of "You", and there is no dragon or fighting despite the desire.']
+- 2. ...
+SUGGESTED REVISION:
+[the FULL revised version of the generated text ONLY, with fixes applied, same voice and length]
+
+Be a strict, pedantic critic. Do not approve if there are ANY issues. Quote evidence. The protagonist MUST be addressed as 'You' throughout — any name like 'Kieran' for the main character or 'the reader' (or third-person 'he'/'the hero') is an error. Stay in second person. Normal English capitalization applies ('You opened the door. Then you saw the dragon. It roared at you.'). Only flag casing if it creates an obvious break (e.g. sentence-start 'you' after a period that should be 'You', or inconsistent voice). The desire (e.g. fighting a dragon) must be present and advanced in the text.
+Entity memory (prepended above) is the source of truth: for every significant entity mention in the generated text, confirm it aligns to a known memory ID by semantics without contradictions or new facts that erase prior ones. Flag unresolved mentions or violations of the 'You'-only player rule.
+
+
+STORYTELLER PLAN (you must enforce this):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+CURRENT BEAT: 3
+STORY STRUCTURE CHECK: The generated text MUST follow the Storyteller's assigned content for this exact beat. It must introduce the right entities in beat 1, present a real obstacle in beat 2, and set up a decisive curtain-drop action in beat 3. Previous player actions must visibly affect the current situation and the nature of the trouble or resolution. Do not approve if the text ignores the plan, removes agency, or fails to leave the player with a clear decision point appropriate to the beat.
+CRITICAL AGENCY CHECK: The text must end by placing the player in a concrete, actionable situation that demands an immediate response or decision (sudden obstacle or threat with stakes, choice between visible paths/consequences, NPC directly engaging You, discovery that must be acted on now, etc.). Vague closers such as 'the weight of destiny presses upon your shoulders', 'you feel purpose', or simply walking onward with no specific hook to engage are failures — they leave the player with nothing better than 'keep walking'. If the ending lacks a clear 'what will You do right now?' beat, flag it with a quote of the weak closer and require the SUGGESTED REVISION to insert a tangible, playable hook while preserving voice and length. Do not approve until this is fixed.
+
+PARAMS: temperature=0.35 top_p=0.9 max_tokens=280 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG PROOFREADER] Response (len=8): APPROVED
+[DEBUG EDIT] Proofreader satisfied after 1 round(s).
+[DEBUG ENTITY_RESOLUTION PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are an expert entity resolution and coreference system for ongoing fiction. Your only job is to maintain a stable, abstract memory of entities across turns. Match mentions to memory by deep semantics, role in the desire, and descriptive fit -- never by exact surface strings or names. This is the 'AI for everything' approach: you perform the hard coreference, aliasing, and identity work that brittle code cannot. IDs are internal opaque handles only; they must never appear in the story text itself. The player entity (always id='player') is special and must be preserved.
+
+USER:
+Desire context: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+CURRENT MEMORY (abstract entities -- match semantically, do not rely on names):
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS:  | MENTIONS: You, you
+
+NEW TEXT (or desire seed text):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+Reconcile entities referenced or strongly implied in the NEW TEXT with CURRENT MEMORY.
+Rules:
+- id 'player' is canonical for the protagonist/reader character. Map EVERY reference to the main actor   ('You', 'you', 'the hero', 'the adventurer', or even mistaken names like 'Kieran' or 'the reader') to id=player.   Its DESC must emphasize: always narrated in second person as 'You' (or 'you' in normal sentence flow); never a proper name or 'the reader'. The rule is strict second person only — no names, no 'the reader', no third person for the protagonist.
+- **Desire entities (critical)**: If the desire or text centers on interacting with a key thing (e.g. 'fight a dragon', a lock that must be opened, a creature or person), always ensure a distinct entity entry for it with a short role ID like 'dragon' or 'beast'. Explicitly link its DESC to the player's goal from the desire. Extract it even on the initial desire-only seed text so the editing agents see it in memory and can enforce its presence.
+- Match by meaning and story role: 'the great red beast' or 'the wyrm' in a dragon-desire context matches the prior dragon entity.   'the cloaked stranger' matches a prior 'E2' if descriptions/roles align.
+- On match: extend FACTS with any new true information; append novel surface MENTIONS; refine DESC only to make it more accurate while keeping prior info.
+- On no good match: invent a short stable internal ID (prefer descriptive like 'dragon', 'blacksmith', 'cave-mouth' or 'e3'; IDs are never story content).
+- Never drop prior facts or mentions. Accumulate.
+- Output ONLY the reconciled memory as lines in this exact format (one entity per line). No other text, no headers, no explanations:
+ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you'). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | FACTS: wants to fight a dragon; carrying a torch | MENTIONS: You, you, the adventurer
+ID: dragon | DESC: A fierce red dragon the protagonist seeks to confront. | FACTS: guards a hoard; breathes fire; ancient and cunning | MENTIONS: the dragon, the wyrm, the beast, Skarath
+If the text has no significant entities, output nothing after the rules.
+
+PARAMS: temperature=0.18 top_p=0.9 max_tokens=320 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG ENTITY_RESOLUTION] Response (len=362): ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you
+ID: dragon | DESC: The mighty dragon the protagonist desires to fight and confront. | FACTS: terrorizes villages; hoards treasure; ancient | MENTIONS: dragon, the beast, wyrm
+[DEBUG ENTITY] Resolution raw preview: ID: player | DESC: The protagonist. Always narrated exclusively in the second person as 'You'. The player whose concrete desires and choices drive the story. | FACTS: | MENTIONS: You, you ID: dragon | DESC: The mighty dr...
+[DEBUG ENTITY] Resolved entities: ['player']
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+
+> 
+>>> AWAITING ACTION: write one line to the move *port* to advance this beat.
+>>> (in-port / move: /tmp/lathe_in — echo 'your action' > /tmp/lathe_in)
+
+(The Judge is reviewing your performance...)
+
+[DEBUG CONVERSATION] Invoking Judge with full transcript + plan. Assessment will be injected into Epilogue prompts and Proofreader/Editor for the epilogue phase.
+[DEBUG JUDGE PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are the Judge. You are fair but opinionated and literary. You evaluate the player's performance across the entire short story based on their desire and the three actions they took. Focus on whether their choices added drama, wit, courage, recklessness, cowardice, or cleverness. A stylish heroic death or interesting failure can be 'better play' than a dull mechanical success. Your assessment will be given to the Narrator to shape a satisfying epilogue.
+
+USER:
+Original desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+STORYTELLER PLAN:
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+FULL TRANSCRIPT (desire + all narration beats + the three player actions):
+[Original desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.]
+[Storyteller Plan]
+Beat 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+Beat 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+Beat 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Narrator:
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening.
+Narrator:
+[Beat 2]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+Narrator:
+[Beat 3]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I tell the oldest story to the dragon and ask it to share what it dreams of when no one is listening, so that we can create a new story together that echoes across all minds and makes it smile.
+
+CRITICAL GROUNDING RULE: All facts in your ASSESSMENT and CONSEQUENCES (including costs, lost items, reputation, relationships, or twists) must be derived only from entities, objects, events, and details that appear in the STORYTELLER PLAN or FULL TRANSCRIPT above. If the transcript never mentions the player owning a memento, ring, or family heirloom, you must not claim one was lost. The central object in a hammer-retrieval plan is the blacksmith's hammer; use real elements from the provided text.
+
+Deliver your judgment in this exact format, nothing before or after:
+
+ASSESSMENT: [2-4 sentences. Be specific about the player's style and choices. Did they engage the beats with personality? Did their actions make the story more interesting or surprising? Heroic, clever, reckless, passive, etc.?]
+
+EPILOGUE_TONE: [one word or short phrase: triumphant, bittersweet, tragic, ironic, redemptive, melancholic, darkly comic, etc.]
+
+CONSEQUENCES: [1-2 sentences describing how the desire ultimately resolves, with appropriate cost, reward, or twist based on the player's performance. Ground EVERY element of the consequences (including any 'cost' or lost item) strictly in entities, objects, locations, or events that are explicitly present in the FULL TRANSCRIPT or STORYTELLER PLAN provided above. NEVER invent new personal possessions, family heirlooms, mementos, or objects for the player that do not appear in the transcript/plan. Example style (do not copy literally): 'The dragon was slain but the blacksmith's hammer was lost forever in the hoard, and the village now tells stories of the outsider who paid a heavy price.' or 'The player charmed the dragon and they share the hoard, but the village never trusts them again.' or 'Fleeing in terror, the player survives but is forever known as the coward who let the dragon win.' The desire is fulfilled in spirit, but the outcome reflects how well or poorly the player 'played'.]
+
+
+PARAMS: temperature=0.4 top_p=0.9 max_tokens=320 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG JUDGE] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+--- Epilogue ---
+
+[DEBUG CONVERSATION] Generating Epilogue (Judge assessment + full history passed; Proofreader will enforce conclusiveness and performance reflection).
+[DEBUG NARRATOR PROMPT] === PROMPT (debug) ===
+SYSTEM:
+You are the narrator writing the final epilogue. This is the end of the story. It must be conclusive, emotionally satisfying, and feel like the book is closing. Incorporate the Judge's assessment of the player's performance. The original desire is resolved, but usually with interesting cost, twist, or consequence that reflects how the player conducted themselves. Write in the same second-person 'You' register. End with a clear 'Game Over' sense.
+
+USER:
+Original desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+JUDGE ASSESSMENT (use this to set tone and consequences):
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+WHAT HAPPENED (the full beats and the player's three actions):
+[Original desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.]
+[Storyteller Plan]
+Beat 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+Beat 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+Beat 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Narrator:
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening.
+Narrator:
+[Beat 2]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+Narrator:
+[Beat 3]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I tell the oldest story to the dragon and ask it to share what it dreams of when no one is listening, so that we can create a new story together that echoes across all minds and makes it smile.
+
+CRITICAL: Ground every specific detail in the epilogue (especially any cost, lost item, relationship, reputation, or twist) in objects, entities, and events that actually appear in WHAT HAPPENED or the desire. Do not invent new personal heirlooms, mementos, or belongings for the player. If the story was about retrieving a blacksmith's hammer, any lost item should be that hammer or something else mentioned, not a sudden 'family ring'.
+
+Write the epilogue (two or three paragraphs). Make it the definitive ending. Show the final result of the player's choices across the three beats. Resolve the desire with the flavor the Judge described. Be conclusive. No new adventures, no 'to be continued'. End on a strong, curtain-dropping image or realization.
+
+PARAMS: temperature=0.65 top_p=0.92 max_tokens=320 repeat_penalty=1.06 top_k=64
+=== END ===
+
+[DEBUG NARRATOR] Response (len=927): BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the go...
+[DEBUG EDIT] Round 1: Starting proofreading on current text (len=927 chars)
+[DEBUG PROOFREADER PROMPT]
+=== PROMPT (debug) ===
+SYSTEM:
+You are a careful proofreader and story editor for original fiction. You are concise, specific, and gentle. You only suggest changes for clear, objective problems. You preserve the author's voice, register, and intent. You do not rewrite for style or add new ideas.
+
+USER:
+Known entities (abstract memory; IDs internal only; do not contradict; player must ONLY be referred to as 'You' in narration):
+- player: The protagonist. Always narrated exclusively in the second person as 'You' (or 'you' in normal sentence flow). The player whose concrete desires and choices drive the story. Never assign any proper name or refer to as 'the reader'. | SEEN AS: You, you
+
+Original player desire (keep in mind for consistency):
+I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+Story so far (for flow and continuity checks):
+[Original desire: I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.]
+[Storyteller Plan]
+Beat 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+Beat 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+Beat 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Narrator:
+[Beat 1]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I greet the village elder warmly and ask if he knows the oldest story ever told, sharing my desire to hear what it dreams of when no one is listening.
+Narrator:
+[Beat 2]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+Narrator:
+[Beat 3]
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+Player: I tell the oldest story to the dragon and ask it to share what it dreams of when no one is listening, so that we can create a new story together that echoes across all minds and makes it smile.
+
+Generated text to review:
+
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+You are ONLY the proofreader. Do not write any new story text or continue the narrative. Your ONLY output must be in this exact format, nothing else:
+
+APPROVED
+
+or
+
+ISSUES:
+- 1. [specific problem, quote the exact bad sentence, e.g. 'The text uses "the reader" or "Kieran" instead of "You", and there is no dragon or fighting despite the desire.']
+- 2. ...
+SUGGESTED REVISION:
+[the FULL revised version of the generated text ONLY, with fixes applied, same voice and length]
+
+Be a strict, pedantic critic. Do not approve if there are ANY issues. Quote evidence. The protagonist MUST be addressed as 'You' throughout — any name like 'Kieran' for the main character or 'the reader' (or third-person 'he'/'the hero') is an error. Stay in second person. Normal English capitalization applies ('You opened the door. Then you saw the dragon. It roared at you.'). Only flag casing if it creates an obvious break (e.g. sentence-start 'you' after a period that should be 'You', or inconsistent voice). The desire (e.g. fighting a dragon) must be present and advanced in the text.
+Entity memory (prepended above) is the source of truth: for every significant entity mention in the generated text, confirm it aligns to a known memory ID by semantics without contradictions or new facts that erase prior ones. Flag unresolved mentions or violations of the 'You'-only player rule.
+
+
+JUDGE ASSESSMENT:
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+EPILOGUE QUALITY CHECK: This text must be a conclusive, satisfying Game Over. No open questions, no 'the adventure continues'. The desire is resolved with interesting consequences/cost that match the Judge's performance review (heroic play -> more triumphant or noble end; poor/cowardly play -> cost, irony, or melancholic result). Tone must match the recommended EPILOGUE_TONE. Be definitive and emotionally resonant. Flag any failure to be conclusive or to reflect the player's actual performance.
+EPILOGUE CLOSER RULE: This is the final text. It must feel ended. Do NOT require or insert any 'what will you do next' hook or actionable decision point for the player — the story is over.
+
+PARAMS: temperature=0.35 top_p=0.9 max_tokens=280 repeat_penalty=1.1 top_k=40
+=== END ===
+
+[DEBUG PROOFREADER] Response (len=8): APPROVED
+[DEBUG EDIT] Proofreader satisfied after 1 round(s).
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
+
+— Game Over —
+
+(You may use :log to review the full transcript of beats and your three actions.)
+

@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None) -> None:
     server_parser.add_argument("--host", default="0.0.0.0", help="Host to bind the server to.")
     server_parser.add_argument("--port", type=int, default=7777, help="Port to listen on (connect with: nc localhost 7777).")
     server_parser.add_argument("--log-file", default=None, help="Log only the clean non-debug story (narration, epilogue, etc.) to this file. --debug output is excluded.")
+    server_parser.add_argument("--file", action="store_true", help="Use file-based player channel (/tmp/lathe_in for moves, /tmp/lathe_view for output) instead of TCP. For autonomous/AI play.")
+    server_parser.add_argument("--mock", action="store_true", help="Use MockClient (no real model) for self-play and testing the 3-beat file channel.")
 
     # If no subcommand, treat as "new"
     args = parser.parse_args(argv)
@@ -212,6 +214,8 @@ def main(argv: list[str] | None = None) -> None:
             ("--log-prompts", "log_prompts"),
             ("--debug", "debug"),
             ("--no-auto-ollama", "no_auto_ollama"),
+            ("--file", "file"),
+            ("--mock", "mock"),
         ]:
             if getattr(args, attr, False):
                 conv_argv.append(flag)
