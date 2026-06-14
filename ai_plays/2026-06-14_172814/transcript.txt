@@ -1,0 +1,21 @@
+
+>>> lathe new — 3-Beat Milestone
+    The Storyteller will first outline a 3-beat arc from your desire.
+    You will take exactly three in-game actions (one per beat).
+    After your third action a Judge will assess your performance.
+    The Narrator then delivers a conclusive epilogue and Game Over.
+    Special commands: :quit  :log
+
+
+(The new story begins with one concrete wish from you.)
+
+Describe something you want to occur in the story.
+Be as specific and concrete as you like (an object, an event, a meeting, a change...).
+
+Special commands at any time: :quit  :log
+
+Player (initial desire): I want to meet the oldest story ever told and ask it what it dreams of when no one is listening, then tell a new story that makes it smile and echo across all minds.
+
+
+(The Storyteller is outlining the arc...)
+
