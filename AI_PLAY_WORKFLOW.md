@@ -15,6 +15,7 @@ This builds on the user's suggestion for file I/O decoupling.
 
 ## Prerequisites / Setup
 - Current active tree (we consolidated here): `/Users/abcd/.grok/worktrees/abcd-projects/the-lathe-of-heaven-2/Lathe`
+- **Git repo**: Moved here from `../../the-lathe-of-heaven` (2026-06-14, commit `c7419e4`). This is now the primary checkout with full project history preserved. Post-move cleanup (commit `c600f3c`, tagged `v0.5.1`) restored `.gitignore` and removed accidentally-committed build artifacts (`__pycache__/`, `*.egg-info/`). Use `git tag` before major changes/features per process. Old location's files remain as a non-VC snapshot.
 - **Critical for macOS/Homebrew Python (this is what caused your "externally-managed-environment" error)**: Homebrew Python is protected (PEP 668). **Do not use --break-system-packages**. Use a project-local venv:
 
   ```bash
