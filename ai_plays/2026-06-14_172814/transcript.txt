@@ -39,3 +39,14 @@ BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a b
 
 BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
 
+Player: I confront the dragon by reciting the oldest story I know, asking it what it dreams of when no one is listening, hoping to make it smile and change its ways.
+
+
+--- Beat 3: Resolution ---
+
+BEAT 1: All key characters and entities relevant to the desire are introduced near the starting village. The player receives an innocuous first action opportunity: examine an old map, greet the village elder, or speak with the apprentice to begin the journey toward the goal.
+
+BEAT 2: Trouble! A clear obstacle or challenge to the player's goal appears (a blocked pass, the dragon's minion, or the goal itself proving harder than expected). The nature of the trouble can shift based on information or alliances gathered in Beat 1. Decisive action is required.
+
+BEAT 3: Resolution and curtain drop. The player's action in this beat is the decisive, story-closing move. Depending on prior choices the outcome can be victory with cost, heroic sacrifice, clever trick that changes everything, or ironic defeat. The desire is addressed but the exact result (triumph, transformation, or quiet end) depends on how the player 'played'.
+
