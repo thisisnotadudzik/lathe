@@ -165,6 +165,51 @@ To re-enable Ollama desktop later (after your Lathe session):
 launchctl load ~/Library/LaunchAgents/com.ollama.ollama.plist
 ```
 
+### Setup in a fresh / new terminal (TUI recommended, controlled Ollama)
+
+Every time you open a completely new terminal:
+
+```bash
+cd /path/to/the-lathe-of-heaven-2/Lathe   # the project root
+source .venv/bin/activate
+# (re)install if the venv is fresh or you need the extra
+python -m pip install -e '.[ollama]'
+```
+
+**In a *separate* terminal tab** (Cmd+T — keeps the server isolated):
+
+```bash
+# kill any stray instances first (highly recommended)
+pkill -9 -x ollama || true
+launchctl bootout gui/$(id -u)/com.ollama.ollama 2>/dev/null || true
+launchctl bootout system/com.ollama.ollama 2>/dev/null || true
+
+OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve
+```
+
+**Back in the activated tab:**
+
+```bash
+export OLLAMA_HOST=unix:///tmp/lathe-ollama.sock
+
+# pull your model in the controlled server (once)
+ollama pull richardyoung/qwen3-14b-abliterated:latest
+
+# launch (TUI gives the two-pane experience with the new features)
+lathe tui --no-auto-ollama
+# or the classic
+# lathe new --no-auto-ollama
+```
+
+For pure GGUF (no ollama server/tab at all):
+
+```bash
+python -m pip install -e '.[llama_cpp]'
+lathe tui --model /path/to/your-abliterated-model.gguf
+```
+
+(Use `make stop-ollama` or the manual kill steps above whenever you have conflicting Ollama instances.)
+
 ### Using .gguf models (llama-cpp backend)
 
 For fully offline / strict no-network operation with a local GGUF file (e.g. an abliterated Gemma or Qwen quant):
@@ -183,6 +228,45 @@ lathe new --model /path/to/your-abliterated-model.gguf
 - Download abliterated GGUFs from Hugging Face (search for "abliterated" + "GGUF").
 
 The game is deliberately just the Narrator + player loop for now. No over-orchestration.
+
+### CLI Flags and Options
+
+All subcommands (`new`, `tui`, `human`, `server`) accept most of these (see `lathe --help` or source in `src/lathe/main.py` for full argparse). Many forward to the skeleton engine. Defaults favor a strong abliterated Ollama model or local GGUF when present. Errors are graceful (exit 0) to protect your terminal.
+
+**Core model/runtime:**
+- `--backend`: `ollama` (default), `mlx`, `llama-cpp`.
+- `--model`: Main model (Ollama tag like `richardyoung/qwen3-14b-abliterated:latest`, or `/path/to.gguf` which auto-selects `llama-cpp` backend and skips ollama).
+- `--debug`: Enable rich per-agent [DEBUG] output (full prompts, responses, editing rounds, entity resolution, plans). In TUI, these + model conversations route exclusively to BACKSTAGE (right pane). Default: off (for clean LIVE story play).
+- `--log-prompts`: Log full prompts (to stdout or BACKSTAGE).
+- `--log-file`: Append only clean story (narration, epilogue, player lines; excludes --debug). Great for archiving.
+- `--no-auto-ollama`: Skip auto-start of ollama (use manual controlled server via `OLLAMA_HOST=unix:///tmp/lathe-ollama.sock ollama serve` in a separate tab for sandbox compliance).
+- `--ollama-cmd`: Path to ollama binary (default: `ollama`).
+
+**Sampling (passed through):**
+- `--temperature`, `--top-p`, `--repeat-penalty`, `--top-k`.
+
+**Sub-agent models (optional; for speed/cost; fall back to main or proofreader):**
+- `--proofreader-model`, `--editor-model`, `--storyteller-model`, `--judge-model` (GGUF or tags).
+
+**Sandbox / env:**
+- `--sandbox`: Force sandbox-exec profile.
+- `--airgapped`: Legacy (now suppressed; use --backend mlx + sandbox if needed).
+- `--print-sandbox-profile`: Print the macOS profile and exit.
+
+**File / autonomous / server modes (for AI self-play or remote):**
+- `--file`, `--file-in`, `--file-out`, `--file-backstage`: Use FIFOs/files instead of interactive (cat view, echo moves to in-port; tail backstage for extras). See `AI_PLAY_WORKFLOW.md`.
+- Server: `lathe server --port 7777 ...` (TCP) or with `--file`. Streams full output (including debug).
+
+**TUI / human specific:**
+- `lathe tui` (or `lathe human --tui`): Launches the two-pane curses TUI (LIVE left = clean narrative + player; BACKSTAGE right = everything else). Big multi-line compose box (Enter=NL, 3x for submit in multi to allow paragraphs; ^D to send). Built-in chargen (name + identity + rich details box). Scrolling, progress bars, end-of-game record save (dumps both panes).
+- Commands during play: `:quit`, `:log` (or `:transcript`), `:intention`, `:status`.
+
+**Other:**
+- `--version`.
+- `--log-file` (as above).
+- For direct Python (no CLI): `from lathe.skeleton import create_narrator, run_file_session`; pass `debug=True` for rich traces.
+
+See `src/lathe/main.py` for the full parser setup and dispatch (new vs tui vs human vs server). The "update" flow and bin/ wrappers handle venv + activation.
 
 ## Dev / test
 
