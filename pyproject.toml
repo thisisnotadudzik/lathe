@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lathe"
-version = "0.5.0"
-description = "Lathe of Heaven — minimal local narrator game. Player states concrete desire; Narrator opens with two AI paragraphs (tone then desire manifest) using abliterated model in sandboxed mode (localhost-only profile for zero external packet leakage). All story content AI-generated."
+version = "0.6.0"
+description = "Lathe of Heaven — minimal local narrator game. 'lathe' / 'lathe new': concrete desire + two AI paragraphs. Rich 'lathe human' mode with character creation, intention profile inference, faithful parser (action editing), free play. 'lathe tui' (or --tui): live two-pane ASCII interface (left: clean narrative/You... story; right: profiles, parser edits, errors, self-notes, extras). Sandboxed, real models only (no mocks). All story content AI-generated."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["pyyaml"]
