@@ -41,6 +41,9 @@ from .prompts import (
     build_editor_prompt,
     build_entity_resolution_prompt,
     build_storyteller_prompt,
+    build_adaptive_beat_plan_prompt,
+    build_plan_proofread_prompt,
+    build_plan_editor_prompt,
     build_judge_prompt,
     build_epilogue_prompt,
 )
@@ -75,11 +78,15 @@ def _strip_leakage(text: str) -> str:
         if t.lower().startswith(prefix):
             t = t[len(prefix):].strip().lstrip(": ").strip()
 
-    # Drop rare CJK meta lines
+    # Drop rare CJK meta lines and aggressively strip any CJK characters (last-resort safety net;
+    # the proofreader is the primary enforcer and must criticize them).
     def _has_cjk(s: str) -> bool:
         return bool(re.search(r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]', s))
     lines = [ln for ln in t.splitlines() if not _has_cjk(ln)]
     t = "\n".join(lines).strip()
+
+    # Remove any remaining CJK chars (in case of inline leakage in English lines)
+    t = re.sub(r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]', '', t)
 
     return t.strip()
 
@@ -213,14 +220,21 @@ class Narrator:
         return raw
 
     def _call_client(self, client: LLMClient, system: str, user: str, params: GenerationParams, label: str) -> str:
-        """Call any client (Proofreader, Editor, Storyteller, Judge, etc.) with full logging when debug or log_prompts is on.
-        This ensures *all* interactions (prompts + responses) are visible in debug mode.
+        """Call any client (Proofreader, Editor, Storyteller, Judge, etc.).
+        Prompts are printed only on debug/log_prompts.
+        Responses for model "conversations" (sub-agents) are always printed with a label
+        so the TUI _TuiSplitWriter routes them exclusively to BACKSTAGE (even with debug=False).
+        This keeps LIVE clean (just player inputs + final narrator/epilogue text) while
+        still surfacing the agent dialogue in the right pane without overloading it.
         """
         if self.log_prompts or self.debug:
             from ..llm import render_prompt
             print(f"[DEBUG {label} PROMPT]\n{render_prompt(system, user, params)}")
         raw = client.generate(system, user, params).strip()
-        if self.debug:
+        # Always emit responses for the inter-model conversations (sub-agents) so they reliably
+        # go to BACKSTAGE via the TUI split (keywords + [DEBUG] tag). This happens debug or no.
+        # Main narrator raw responses (pre-edit) only on debug.
+        if self.debug or label in ("STORYTELLER", "JUDGE", "PROOFREADER", "EDITOR", "PLAN_PROOFREADER", "PLAN_EDITOR", "STORYTELLER_ADAPTIVE", "ENTITY_RESOLUTION"):
             print(f"[DEBUG {label}] Response (len={len(raw)}): {raw[:400]}{'...' if len(raw) > 400 else ''}")
         return raw
 
@@ -550,17 +564,100 @@ class Narrator:
         return {"beats": [b.strip() for b in beats]}
 
     def plan_story(self, desire: str) -> dict:
-        """Call the Storyteller (prefer dedicated small client) to produce the 3-beat plan."""
+        """Call the Storyteller (prefer dedicated small client) to produce the 3-beat plan.
+
+        The plan is immediately proofread (new job for the Proofreader) to ensure
+        the player's desire is achievable within the proposed beats and player agency.
+        If not, an Editor pass revises the plan while preserving the 3-beat skeleton.
+        """
         client = self.storyteller_client or self.proof_client or self.client
         sys, usr = build_storyteller_prompt(desire)
         p = GenerationParams(max_tokens=280, temperature=0.55)
         raw = self._call_client(client, sys, usr, p, "STORYTELLER")
         plan = self._parse_story_plan(raw)
+        plan = self._do_plan_proofreading(desire, plan)
         self.story_plan = plan
         if self.debug:
             for i, b in enumerate(plan.get("beats", []), 1):
                 print(f"[DEBUG STORYTELLER] Beat {i}: {b[:120]}{'...' if len(b)>120 else ''}")
         return plan
+
+    def _do_plan_proofreading(self, desire: str, initial_plan: dict) -> dict:
+        """One or more Proofreader -> Editor rounds on the Storyteller plan itself.
+
+        Ensures the desire is not precluded by the outline (e.g. no path to the goal,
+        key entities or stakes removed, etc.). Easy-to-catch structural mistakes
+        are fixed before any beats are written.
+        """
+        plan = initial_plan
+        pr_client = self.proof_client or self.client
+        ed_client = self.edit_client or pr_client
+        for rnd in range(self.max_edit_rounds):
+            p_sys, p_usr = build_plan_proofread_prompt(desire, plan)
+            p = GenerationParams(max_tokens=320, temperature=0.35)
+            notes = self._call_client(pr_client, p_sys, p_usr, p, "PLAN_PROOFREADER")
+
+            if notes.strip().upper().startswith("APPROVED"):
+                if self.debug:
+                    print(f"[DEBUG PLAN_PROOF] Plan approved after {rnd+1} round(s).")
+                return plan
+
+            e_sys, e_usr = build_plan_editor_prompt(desire, plan, notes)
+            p = GenerationParams(max_tokens=320, temperature=0.55)
+            revised = self._call_client(ed_client, e_sys, e_usr, p, "PLAN_EDITOR")
+
+            new_plan = self._parse_story_plan(revised)
+            if new_plan and new_plan.get("beats") and any(b.strip() for b in new_plan.get("beats", [])):
+                plan = new_plan
+                if self.debug:
+                    print(f"[DEBUG PLAN_PROOF] Plan revised in round {rnd+1}")
+            else:
+                if self.debug:
+                    print("[DEBUG PLAN_PROOF] Editor produced no usable revision; keeping prior plan.")
+                break
+        return plan
+
+    def plan_beat(
+        self,
+        beat_number: int,
+        desire: str,
+        recent: str,
+        actions_so_far: list[str] | None = None,
+    ) -> str:
+        """Re-invoke the Storyteller (adaptively) for a specific upcoming beat.
+
+        Given the original desire + everything that has actually happened (recent narration
+        and the concrete player actions taken so far), produce a focused, updated description
+        for *this* beat. The goal remains working out a coherent path toward the player
+        achieving (a version of) their wish, now informed by the player's real choices.
+        This makes later beats respect prior inputs instead of following a static upfront plan.
+        """
+        client = self.storyteller_client or self.proof_client or self.client
+        actions = actions_so_far or []
+        sys, usr = build_adaptive_beat_plan_prompt(beat_number, desire, recent, actions)
+        p = GenerationParams(max_tokens=220, temperature=0.55)
+        raw = self._call_client(client, sys, usr, p, "STORYTELLER_ADAPTIVE")
+
+        # Extract the BEAT N: ... portion (the prompt asks for exactly that one line)
+        desc = ""
+        prefix = f"BEAT {beat_number}:"
+        for line in raw.splitlines():
+            if line.strip().upper().startswith(prefix.upper()):
+                desc = line.split(":", 1)[1].strip() if ":" in line else line.strip()
+                break
+        if not desc:
+            # Fallback: take the whole response, stripped of any label
+            desc = raw.strip()
+            for pfx in (f"BEAT {beat_number}:", "BEAT:", "Description:", "Plan:"):
+                if desc.upper().startswith(pfx.upper()):
+                    desc = desc.split(":", 1)[1].strip()
+                    break
+
+        if self.debug:
+            preview = desc[:140] + ("..." if len(desc) > 140 else "")
+            print(f"[DEBUG STORYTELLER_ADAPTIVE] Beat {beat_number} (shaped by prior actions): {preview}")
+
+        return desc or "Advance the story toward the player's desire, shaped by what has already happened."
 
     def generate_beat(
         self,

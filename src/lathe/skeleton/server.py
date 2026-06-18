@@ -300,20 +300,27 @@ def run_file_session(
     view_path: str = "/tmp/lathe_view",
     log_prompts: bool = False,
     log_file: str | None = None,
+    backstage_path: str | None = None,
 ) -> None:
     """Drive a complete 3-beat + Judge + Epilogue game via files.
 
-    The engine writes everything the player needs to see (narration for the current
-    beat + the input prompt, plus all the [DEBUG ...] treasure for bug hunting) to
-    the view file (and the normal stdout, which launchers typically tee to
-    /tmp/lathe_game.log).
+    With --file-backstage (or backstage_path), this now supports a two-stream split
+    so you can keep using `lathe new --file --file-backstage /tmp/lathe_backstage`:
+
+    - view_path (/tmp/lathe_view by default): clean "intended experience" — the story
+      narration, "What do you do?" prompts, epilogue, your echoed actions. The body of
+      the tale, free of noise.
+
+    - backstage_path: the "extra" stuff / editing ( [DEBUG ...] blocks, Storyteller
+      3-beat plan, Proofreader arguments + rounds, Editor drafts/critiques/revisions,
+      Judge assessment, full prompts when logging, entity memory, etc.). Tail this in
+      a second terminal exactly like the human game's --file-backstage.
+
+    If no backstage_path, previous behavior is preserved (view gets story + all the
+    rich debug/editing context).
 
     The external/AI player advances by writing exactly one line — the concrete
     in-game action for the current beat — to the move file.
-
-    This lets the "player" (including this AI) read state whenever it feels like it,
-    do other work (docs, research, other tasks), then drop a move when ready.
-    No live human relay required for every generation or every decision.
     """
     orig_input = builtins.input
     orig_stdout = sys.stdout
@@ -347,7 +354,6 @@ def run_file_session(
         pass
 
     file_in = _make_file_input(move_path, view_path)
-    view_writer = _FileViewWriter(view_path, orig_stdout)
 
     # Set up the *in-port* (now guaranteed fresh).
     try:
@@ -363,14 +369,88 @@ def run_file_session(
     except Exception:
         pass
 
+    if backstage_path:
+        try:
+            if os.path.exists(backstage_path):
+                open(backstage_path, "w").close()
+        except Exception:
+            pass
+
+    # Prepare the (possibly split) writers. view_writer here is the surface one when splitting.
+    view_writer = _FileViewWriter(view_path, orig_stdout)
+    backstage_writer = None
+    if backstage_path:
+        backstage_writer = _FileViewWriter(backstage_path, None)
+
+    class _SplitWriter:
+        """Dispatcher: full trace (incl. all editing extras) always to backstage if present;
+        only clean surface story/narration/prompts to the view. This keeps `cat view` as the
+        intended experience while `tail backstage` shows the 'extra stuff e.g. editing'."""
+        def __init__(self, view_w, back_w, orig):
+            self.view_w = view_w
+            self.back_w = back_w
+            self.orig = orig
+
+        def _is_extra(self, text: str) -> bool:
+            if not text:
+                return False
+            t = text.strip()
+            if not t:
+                return False
+            low = t.lower()
+            markers = ("[debug", "storyteller", "proofreader", "editor", "judge", "entity",
+                       "full prompt", "plan:", "round", "critique", "revision", "memory update")
+            return any(m in low for m in markers) or t.startswith("[") or len(t) > 350
+
+        def write(self, data: str | bytes) -> int:
+            try:
+                if self.orig:
+                    self.orig.write(data)
+                    self.orig.flush()
+            except Exception:
+                pass
+            try:
+                txt = data if isinstance(data, str) else data.decode("utf-8", errors="replace")
+            except Exception:
+                txt = str(data)
+            if self.back_w:
+                try:
+                    self.back_w.write(data)  # complete record + all extras to the backstage file
+                except Exception:
+                    pass
+            if self.back_w is None or not self._is_extra(txt):
+                # clean view: story only (or everything, for backward compat when no backstage)
+                try:
+                    self.view_w.write(data)
+                except Exception:
+                    pass
+            return len(data) if data else 0
+
+        def flush(self) -> None:
+            try:
+                if self.orig:
+                    self.orig.flush()
+            except Exception:
+                pass
+
+    if backstage_writer is not None:
+        surface_view_writer = _FileViewWriter(view_path, None)  # no double orig for split path
+        stdout_target = _SplitWriter(surface_view_writer, backstage_writer, orig_stdout)
+    else:
+        stdout_target = view_writer
+
     builtins.input = file_in
-    sys.stdout = view_writer
-    sys.stderr = view_writer
+    sys.stdout = stdout_target
+    sys.stderr = stdout_target
 
     print(f"[file session] in-port (move): {move_path}")
-    print(f"[file session] out file (view): {view_path}")
-    print("[file session] Autonomous/AI player: cat/tail the view (or /tmp/lathe_game.log for *all* debug + story) any time.")
-    print("[file session] To send your move (play yourself): echo 'the exact action text' > the in-port")
+    print(f"[file session] clean view (intended story experience, no hidden info): {view_path}")
+    if backstage_path:
+        print(f"[file session] backstage (extras e.g. editing, [DEBUG], Storyteller/Proofreader/Editor/Judge, plans): {backstage_path}")
+        print("[file session] Tail the backstage in a second terminal for the mechanics while using the view for the clean narrative.")
+    else:
+        print("[file session] (no --file-backstage: view contains story + debug/editing as before; add --file-backstage for split)")
+    print("[file session] Autonomous/AI player: cat/tail the view any time. echo 'action' > the in-port to advance.")
     print("[file session] The server blocks on the in-port until a move is sent. Game can idle for hours/days while you do other work.")
     sys.stdout.flush()
 

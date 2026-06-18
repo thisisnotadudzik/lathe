@@ -33,7 +33,8 @@ def build_opening_prompt(player_desire: str) -> tuple[str, str]:
         "You are the narrator of an original story. You MUST write in the second person ('You did this...'). "
         "The protagonist is ALWAYS 'You' — never use any specific name for the main character or refer to 'the reader'. "
         "Stay strictly in second person. You are concrete before you are atmospheric. Everything you write could only belong to this story. "
-        "Invent details, places, and textures that feel unique to the tale at hand."
+        "Invent details, places, and textures that feel unique to the tale at hand. "
+        "Write exclusively in English. Never use any Chinese, Japanese, Korean or other CJK characters."
     )
 
     # A self-contained example of the desired length, density, and particularity, in second person.
@@ -77,7 +78,8 @@ def build_continuation_prompt(
         "You are the narrator of an original story. You MUST write in the second person ('You did this...'). "
         "The protagonist is ALWAYS 'You' — never use any specific name for the main character or refer to 'the reader'. "
         "Stay strictly in second person. You are concrete before you are atmospheric. Everything you write could only belong to this story. "
-        "Invent details, places, and textures that feel unique to the tale at hand."
+        "Invent details, places, and textures that feel unique to the tale at hand. "
+        "Write exclusively in English. Never use any Chinese, Japanese, Korean or other CJK characters."
     )
 
     # Use the *same* example as the opening prompt for consistency of register, in second person.
@@ -120,7 +122,8 @@ def build_proofread_prompt(
         "You are a careful proofreader and story editor for original fiction. "
         "You are concise, specific, and gentle. You only suggest changes for "
         "clear, objective problems. You preserve the author's voice, register, "
-        "and intent. You do not rewrite for style or add new ideas."
+        "and intent. You do not rewrite for style or add new ideas. "
+        "The text must be written exclusively in English; reject any Chinese, Japanese, Korean, or other CJK characters."
     )
 
     context = ""
@@ -138,11 +141,13 @@ def build_proofread_prompt(
         "or\n\n"
         "ISSUES:\n"
         "- 1. [specific problem, quote the exact bad sentence, e.g. 'The text uses \"the reader\" or \"Kieran\" instead of \"You\", and there is no dragon or fighting despite the desire.']\n"
-        "- 2. ...\n"
+        "- 2. [e.g. 'The sentence \"你好 dragon\" contains Chinese characters which are forbidden.']\n"
         "SUGGESTED REVISION:\n"
         "[the FULL revised version of the generated text ONLY, with fixes applied, same voice and length]\n\n"
         "Be a strict, pedantic critic. Do not approve if there are ANY issues. Quote evidence. The protagonist MUST be addressed as 'You' throughout — any name like 'Kieran' for the main character or 'the reader' (or third-person 'he'/'the hero') is an error. Stay in second person. Normal English capitalization applies ('You opened the door. Then you saw the dragon. It roared at you.'). Only flag casing if it creates an obvious break (e.g. sentence-start 'you' after a period that should be 'You', or inconsistent voice). The desire (e.g. fighting a dragon) must be present and advanced in the text.\n"
         "Entity memory (prepended above) is the source of truth: for every significant entity mention in the generated text, confirm it aligns to a known memory ID by semantics without contradictions or new facts that erase prior ones. Flag unresolved mentions or violations of the 'You'-only player rule.\n"
+        "The text must contain ONLY English characters and punctuation. Any Chinese, Japanese, Korean or other CJK characters (even a single one) are a hard error — quote the exact sentence containing them and require their complete removal (and any surrounding broken text) in the SUGGESTED REVISION. Do not approve until the text is 100% English.\n"
+        "Your response must be EXACTLY in the APPROVED or ISSUES/SUGGESTED REVISION format. Do not output anything else, no explanations outside the format, and absolutely no CJK characters in your entire response.\n"
     )
 
     # Milestone: Storyteller 3-beat structure + Judge-informed epilogue enforcement
@@ -194,7 +199,8 @@ def build_editor_prompt(
         "You are a precise story editor. Apply only the fixes requested in the notes. "
         "Preserve the original voice and length. Output only the revised text. "
         "If the notes mention violations of the Storyteller plan or epilogue requirements, "
-        "make the minimal changes needed to bring the text into compliance while keeping the voice."
+        "make the minimal changes needed to bring the text into compliance while keeping the voice. "
+        "If notes mention CJK characters, remove them completely and rewrite the affected text in English."
     )
 
     context = f"Desire: {original_desire}\nRecent: {recent_narration}\n"
@@ -316,29 +322,143 @@ def build_entity_resolution_prompt(
 def build_storyteller_prompt(player_desire: str) -> tuple[str, str]:
     """Storyteller designs a tight 3-beat arc upfront.
 
+    The *core job* is to work out a high-level, concrete path by which the player's
+    specific wish can be pursued and ultimately realized (or transformed at a cost,
+    with an interesting twist, partial success, etc.). The three beats are progressive
+    stages on that path to the wish. The plan must be specific to *this desire* so that
+    the Narrator writing each beat has a clear "how is the player going to get (a version of)
+    what they want?" thread to follow. Player choices shape how the path unfolds.
+
     The plan is high-level skeleton only. It must leave real room for player agency
     and for the actual events in beats 2 and 3 to be shaped by what the player does
     in prior beats. Output is strictly structured for parsing.
     """
     system = (
-        "You are the Storyteller. Your job is to outline a satisfying, self-contained 3-beat "
-        "interactive story arc in the second person based solely on the player's concrete desire. "
-        "The beats must introduce entities, create rising trouble, and reach a decisive curtain-drop. "
-        "Crucially, the plan must allow genuine player agency: the trouble and resolution can and should "
-        "be influenced by the player's specific choices and style of play in earlier beats. "
-        "Do not railroad. Keep descriptions high-level."
+        "You are the Storyteller. Your primary job is to sketch a satisfying dramatic arc "
+        "whose *purpose* is to let the player pursue and achieve (a version of, or a meaningful "
+        "transformation of) their concrete desire. Do not produce a generic adventure. "
+        "Invent the key 'mechanism', stakes, entities, or situation through which *this specific wish* "
+        "can become real. The beats are stations on the road to the wish. "
+        "The trouble and resolution must feel like complications and turning points on the way to "
+        "the player getting what they asked for. Allow the player's choices and style to determine "
+        "the flavor, cost, and exact shape of the outcome. Keep the plan high-level; do not write prose. "
+        "Never railroad the player. "
+        "Write plans exclusively in English. Never use any Chinese, Japanese, Korean or other CJK characters."
     )
 
     user = (
         f"The player wants a story in which this occurs: \"{player_desire.strip()}\"\n\n"
-        "Create a 3-beat plan. Output ONLY in this exact format, nothing else:\n\n"
-        "BEAT 1: Introduction of all key characters and entities relevant to the desire. The player will be presented with an innocuous first action opportunity (greet someone, open a door, examine an object, accept an invitation, etc.) that begins their engagement naturally.\n\n"
-        "BEAT 2: Trouble is introduced. A clear obstacle or challenge to the player's goal appears, requiring decisive action. The exact nature or difficulty of the trouble should be able to shift based on what the player did (or failed to do) in Beat 1.\n\n"
-        "BEAT 3: Resolution and curtain drop. The player's action in this beat will be the decisive, story-closing move (victory, heroic sacrifice, tragic failure, quiet acceptance, drinking the cup, kissing the girl, falling asleep after the ordeal, etc.). Describe how the outcome can vary (triumph with cost, defeat with dignity, ironic twist, calm after storm) depending on the player's performance across the first two beats. The desire must be addressed, but not necessarily granted cleanly.\n\n"
+        "Create a 3-beat plan whose *entire point* is working out a coherent, playable path by which the player can get (a version of / at a cost / with a twist on) their wish. "
+        "Make every beat description specific to the desire and the 'how' of its fulfillment. "
+        "Output ONLY in this exact format, nothing else:\n\n"
+        "BEAT 1: The opening situation that makes the wish tangible and first actionable. Introduce the key entities, place, object, person, or condition that will let the player pursue this desire. Give the player a natural, innocuous first action opportunity (examine something, speak to someone, accept a small task, cross a threshold, etc.) that puts them in contact with the means or stakes of their wish.\n\n"
+        "BEAT 2: The first major test or interference on the path to the wish. A concrete obstacle, rival, cost, or complication appears that threatens progress toward the desire or forces the player to choose *how* they will pursue it. The exact form of the trouble should be able to shift based on what the player actually did (or failed to do, or how they behaved) in Beat 1. Overcoming or navigating this should clearly move the player closer to (or change the terms of) realizing the wish.\n\n"
+        "BEAT 3: The decisive, story-closing action the player will take in this beat that settles the fate of the wish. Describe what kind of curtain-drop move by the player (bold strike, clever bargain, sacrifice, stealth, alliance, refusal, mercy, etc.) can produce meaningfully different outcomes (triumph with visible cost, bittersweet success, ironic transformation of the desire, dignified failure that still honors the attempt, quiet acceptance, etc.). The desire must be centrally addressed by the end of the arc.\n\n"
         "Example format for a dragon desire:\n"
         "BEAT 1: ...\n\n"
         "BEAT 2: ...\n\n"
         "BEAT 3: ..."
+    )
+    return system, user
+
+
+def build_adaptive_beat_plan_prompt(
+    beat_number: int,
+    player_desire: str,
+    history_so_far: str,
+    actions_taken: list[str],
+) -> tuple[str, str]:
+    """Adaptive (re-)planning for a specific upcoming beat, now that real player actions are known.
+
+    Called before beats 2 and 3. The Storyteller is given everything that has actually
+    happened (including the player's concrete choices) and is asked to produce a focused
+    description for *this* beat that continues to work out a coherent path toward the
+    player getting (a version of) their wish, incorporating what the player has already done.
+    """
+    system = (
+        "You are the Storyteller. Your primary job is to keep working out a satisfying dramatic "
+        "arc whose purpose is to let the player pursue and achieve (a version of, or a meaningful "
+        "transformation of) their original concrete desire, *taking into account what the player "
+        "has actually done so far*. Previous player actions are fair game and should visibly shape "
+        "the remaining road to the wish (what the trouble looks like, what resources or complications "
+        "now exist, what a successful or interesting decisive action would be). "
+        "Do not railroad. Output only the requested BEAT line. "
+        "Write exclusively in English. Never use any Chinese, Japanese, Korean or other CJK characters."
+    )
+
+    actions_block = ""
+    if actions_taken:
+        actions_block = "Player actions taken so far:\n" + "\n".join(
+            f"- Beat {i}: {a}" for i, a in enumerate(actions_taken, 1)
+        ) + "\n\n"
+
+    user = (
+        f"Original player desire (the wish the whole arc must work toward):\n\"{player_desire.strip()}\"\n\n"
+        f"What has actually happened in the story up to now (prior beats + narration):\n{history_so_far.strip()}\n\n"
+        f"{actions_block}"
+        f"Provide the high-level description ONLY for the *upcoming* BEAT {beat_number}. "
+        "Continue the path toward the player's wish, shaped by the actual events and choices above. "
+        "Output exactly one line in this format and nothing else:\n\n"
+        f"BEAT {beat_number}: [specific, wish-centered description for this beat that incorporates prior player actions and keeps a coherent route to fulfillment of (a version of) the desire]\n"
+    )
+    return system, user
+
+
+def build_plan_proofread_prompt(player_desire: str, plan: dict) -> tuple[str, str]:
+    """Proofreader for the Storyteller's initial 3-beat plan.
+
+    Checks that the player's desire is achievable within the proposed plan.
+    The plan must leave a plausible path for the desire to be fulfilled
+    (or meaningfully engaged with at cost/twist) via player actions.
+    """
+    plan_text = "\n".join(f"BEAT {i+1}: {b}" for i, b in enumerate(plan.get("beats", [])))
+    system = (
+        "You are a careful proofreader and story structure critic. "
+        "You are concise, specific, and objective. Your job is to ensure that "
+        "the Storyteller's plan actually makes the player's desire achievable. "
+        "If the plan makes the goal impossible or ignores key elements of the desire, "
+        "you must require a fix. "
+        "Plans must be written exclusively in English; any Chinese, Japanese, Korean or other CJK characters are errors."
+    )
+    user = (
+        f"Player desire: \"{player_desire.strip()}\"\n\n"
+        f"Storyteller's proposed plan:\n{plan_text}\n\n"
+        "Does this plan allow the player a realistic opportunity to achieve (a version of, "
+        "or a satisfying transformation/cost of) their desire through the three beats and their own actions? "
+        "The beats must introduce the right elements and stakes so that player choices can affect "
+        "progress toward the goal.\n\n"
+        "The plan text must be entirely in English. Any CJK characters are a hard error.\n\n"
+        "Your entire output must be in English only, no CJK anywhere in your response.\n\n"
+        "Output ONLY in this format:\n\n"
+        "APPROVED\n\n"
+        "or\n\n"
+        "ISSUES:\n"
+        "- 1. [exact problem: how the plan precludes or ignores the desire]\n"
+        "SUGGESTED REVISION:\n"
+        "BEAT 1: [full revised text keeping structure but fixing achievability]\n\n"
+        "BEAT 2: ...\n\n"
+        "BEAT 3: ...\n"
+    )
+    return system, user
+
+
+def build_plan_editor_prompt(player_desire: str, plan: dict, proof_notes: str) -> tuple[str, str]:
+    """Editor applies proofreader notes to produce a revised plan that makes the desire achievable."""
+    plan_text = "\n".join(f"BEAT {i+1}: {b}" for i, b in enumerate(plan.get("beats", [])))
+    system = (
+        "You are a precise plan editor. Revise the plan according to the proofreader's notes "
+        "so that the player's desire becomes achievable within the 3-beat structure. "
+        "Preserve the high-level shape (entities in 1, obstacle in 2, decisive resolution in 3) "
+        "but adjust content as needed. Output only the BEAT format in English. "
+        "If notes mention CJK characters, remove them and rewrite the affected beats in English. "
+        "Your output must contain no CJK characters at all."
+    )
+    user = (
+        f"Desire: {player_desire}\n\n"
+        f"Current plan:\n{plan_text}\n\n"
+        f"Proofreader notes:\n{proof_notes}\n\n"
+        "Output the revised plan in exactly this format (nothing else):\n\n"
+        "BEAT 1: ...\n\nBEAT 2: ...\n\nBEAT 3: ...\n"
     )
     return system, user
 

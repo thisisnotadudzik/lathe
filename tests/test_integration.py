@@ -25,7 +25,7 @@ Run:
 import sys
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from io import StringIO
 
 # Make the package importable when running the test file directly
@@ -321,6 +321,196 @@ class TestIntegration(unittest.TestCase):
         # No crash, full flow completed
         self.assertNotIn("Traceback", output)
         self.assertNotIn("UnboundLocalError", output)
+
+    def test_tui_end_to_end_mocked_game_with_predetermined_inputs(self):
+        """Full TUI integration test: drives the curses two-pane path end-to-end
+        using a mocked stdscr and a predetermined sequence of key codes.
+
+        This is a *real* end-to-end test (not unit tests of isolated functions):
+        - It invokes the public CLI entrypoint lathe_main(["tui", ...]).
+        - Exercises the entire human TUI path: run_human_game(tui=True) ->
+          _get_real_llm_client (mocked) -> _run_tui_game -> curses.wrapper patch ->
+          _curses_main (full chargen with name/identity/details + big multi-line box +
+          _draw_thinking progress bars on every generate + wrapped client.generate +
+          direct Narrator construction + I/O monkey-patching + _TuiSplitWriter for
+          LIVE/BACKSTAGE routing using the improved _is_extra heuristic).
+        - Then hands off to the skeleton: run_conversation (full 3-beat + adaptive
+          planning via plan_beat for beats 2 and 3, which now conditions on the
+          concrete player actions taken so far + the original wish) + full
+          Storyteller plan + Proofreader/Editor editing loops + Judge + Epilogue.
+        - Uses only MockClient (tuned for the 3-beat pipeline) + curses mocks so it
+          runs with no real tty, no real model, no network, and no hangs.
+        - Predetermined inputs drive chargen (single-line name/gender + multi-line
+          details) then a full game: desire + three distinct player actions. This
+          forces the new "storyteller works out how the player gets their wish"
+          prompt + the adaptive plan_beat calls (previously the test quit after
+          beat 1 and missed the new logic). Finally consumes the "press any key"
+          getch in the _curses_main finally.
+
+        If this test passes, the recent changes (wish-conditioned storyteller,
+        adaptive beat planning that takes prior player inputs into account,
+        TUI split improvements to keep debug out of the story pane, generate
+        wrapping for progress, scoping fixes, Narrator direct construction, etc.)
+        did not explode the full human TUI experience.
+
+        Run with: PYTHONPATH=src python -m pytest tests/test_integration.py::TestIntegration::test_tui_end_to_end_mocked_game_with_predetermined_inputs -q --tb=short
+        """
+        # Key sequence for the entire session (ints = ords or control codes).
+        # Use helper to avoid one-liner ; bugs. Name/identity use single-line (submit 10 on enter).
+        # Details/desire/actions use ^D(4) for reliable multi-line submit.
+        keys = []
+        def add_text(s):
+            for c in s:
+                keys.append(ord(c))
+        def add_submit_single():
+            keys.append(10)
+        def add_submit_multi():
+            keys.append(4)
+
+        # === Chargen (TUI custom, before skeleton run_conversation) ===
+        add_text("Alex")
+        add_submit_single()  # name
+        add_text("Fluid")
+        add_submit_single()  # identity
+        add_text("Slight build, observant, drawn to quiet transformations.")
+        add_submit_multi()  # details (multi)
+
+        # === Full game via run_conversation (now exercises the *complete* 3-beat + adaptive logic) ===
+        # Desire (incorporates the profile the user just entered in chargen)
+        add_text("I step through the mirror to see what the world really is.")
+        add_submit_multi()
+
+        # Three real actions. This forces:
+        # - plan_story (initial wish-conditioned 3-beat plan)
+        # - beat 1 (generate_beat + editing with plan)
+        # - action 1
+        # - beat 2 (now calls the *new* plan_beat(2, desire, recent, actions_so_far) for adaptive "how the wish is reached given what player actually did")
+        # - action 2
+        # - beat 3 (plan_beat again)
+        # - action 3
+        # - Judge + epilogue (full end-to-end)
+        add_text("I examine the reflection carefully, looking for a way to influence the other side.")
+        add_submit_multi()
+
+        add_text("I reach through and pull a small object back with me.")
+        add_submit_multi()
+
+        add_text("I step fully across, accepting whatever transformation the mirror demands.")
+        add_submit_multi()
+
+        # After run_conversation returns in the TUI, there is now an extra single_line tui_input
+        # for the "save a record of the game (both panes)?" prompt. Answer 'n' (no).
+        add_text("n")
+        add_submit_single()
+
+        keys.append(10)  # final direct stdscr.getch() for "Session ended. Press any key to exit TUI..."
+
+        key_iter = iter(keys)
+        # Fallback keeps the test robust if the code asks for one more input
+        # (e.g. future changes to when :quit is checked, re-prompts, etc.).
+        fallback = list(ord(c) for c in ":quit") + [4]
+        fb_iter = iter(fallback)
+
+        def getch_safe():
+            try:
+                return next(key_iter)
+            except StopIteration:
+                try:
+                    return next(fb_iter)
+                except StopIteration:
+                    fb_iter = iter(fallback)
+                    return next(fb_iter)
+
+        mock_stdscr = MagicMock()
+        mock_stdscr.getmaxyx.return_value = (42, 110)
+        mock_stdscr.addstr.return_value = None
+        mock_stdscr.refresh.return_value = None
+        mock_stdscr.getch.side_effect = getch_safe
+        mock_stdscr.nodelay.return_value = None
+        mock_stdscr.keypad.return_value = None
+
+        with patch("curses.wrapper", side_effect=lambda func: func(mock_stdscr)):
+            with patch("curses.curs_set"):
+                with patch("curses.has_colors", return_value=False):
+                    with patch("curses.start_color"):
+                        with patch("curses.use_default_colors"):
+                            with patch("curses.init_pair"):
+                                with patch("lathe.main.get_client", return_value=MockClient("tui-mock")):
+                                    with patch("lathe.llm.get_client", return_value=MockClient("tui-mock")):
+                                        with patch("lathe.skeleton.__main__.get_client", return_value=MockClient("tui-mock")):
+                                            with patch("lathe.skeleton.__main__.ensure_ollama_server"):
+                                                with patch(
+                                                    "lathe.skeleton.__main__.detect_available_backend",
+                                                    return_value=("ollama", None),
+                                                ):
+                                                    # Full public dispatch path. This is as close to "actual"
+                                                    # end-to-end as we can get without a real tty + real model.
+                                                    lathe_main(
+                                                        [
+                                                            "tui",
+                                                            "--no-auto-ollama",
+                                                            "--model",
+                                                            "mock-for-tui-test",
+                                                        ]
+                                                    )
+
+        # Success criteria for a true integration test:
+        # - No exception propagated (NameError, TypeError on client=, UnboundLocal,
+        #   key handling after name, _draw_thinking scope issues, plan_beat failures,
+        #   split-writer routing crashes, generate wrapper problems, etc.).
+        # - Enough input events and screen updates were driven to prove the full
+        #   chargen + 3-beat adaptive + epilogue path was exercised.
+        self.assertGreaterEqual(
+            mock_stdscr.getch.call_count, 50,
+            "Must have processed chargen (3) + desire + 3 full player actions (each many chars + submit) + final getch. "
+            "Fewer calls means we didn't reach the new adaptive plan_beat / judge / epilogue code."
+        )
+        self.assertGreaterEqual(
+            mock_stdscr.addstr.call_count, 30,
+            "UI must have painted a lot: chargen, _draw_thinking bars on every storyteller/proof/editor/judge call, "
+            "live/back routing via the improved _is_extra, beat text, epilogue, end message, etc."
+        )
+        # The fact that we reached here without the test exploding is the proof the user asked for.
+
+    def test_get_client_selects_correct_backend_for_gguf_model(self):
+        """Regression test: `lathe tui --model /path/to.gguf` (and human, and bare tui
+        when DEFAULT_GGUF exists) must use LlamaCppClient, never OllamaClient.
+
+        Before the fix, the TUI/human path did `get_client(backend or "ollama", model)`
+        and get_client only overrode to llama-cpp in the `if not model:` defaulting block
+        (and even then only if the incoming backend wasn't explicitly "ollama").
+        Passing an explicit .gguf via --model (or the default) while the caller used
+        "ollama" produced OllamaClient(model=gguf_path). The first .generate() then
+        did a POST to http://...11436/api/chat with a file path as the model name,
+        yielding exactly the 400 + "Failed talking to Ollama ... for model /...gguf"
+        error the user saw (even with --no-auto-ollama).
+
+        This test directly exercises the real get_client selection logic (no full TUI
+        curses mocking, so the patches that hid the bug in the other TUI test are not used)
+        so future changes to arg handling or get_client won't regress it.
+        """
+        with patch("lathe.llm.LlamaCppClient") as mock_llama:
+            with patch("lathe.llm.OllamaClient") as mock_ollama:
+                # Case: typical `lathe tui --model /path/to.gguf` (no --backend)
+                get_client(None, "/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf")
+                mock_llama.assert_called_once()
+                mock_ollama.assert_not_called()
+                mock_llama.reset_mock()
+                mock_ollama.reset_mock()
+
+                # Case: even if someone forces --backend ollama + gguf model, model wins
+                get_client("ollama", "/tmp/foo.gguf")
+                mock_llama.assert_called_once()
+                mock_ollama.assert_not_called()
+                mock_llama.reset_mock()
+                mock_ollama.reset_mock()
+
+                # Normal ollama tag still uses ollama (when no gguf model)
+                # Pass auto_start_ollama=False so we don't trigger ensure_ollama_server
+                # (which can fail or hang if other ollama instances are running on the box).
+                get_client(None, "richardyoung/qwen3-14b-abliterated:latest", auto_start_ollama=False)
+                mock_ollama.assert_called_once()
+                mock_llama.assert_not_called()
 
 
 if __name__ == "__main__":

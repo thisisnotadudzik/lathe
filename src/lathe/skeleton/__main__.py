@@ -202,10 +202,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--file", action="store_true", help="Run with file player channel (writes player view + debug to --file-out / reads moves from --file-in). Allows the AI player to cat the state whenever ready and drop moves later. See server.py run_file_session.")
     parser.add_argument("--file-in", default="/tmp/lathe_in", help="File/FIFO the autonomous player writes its in-game action (one line) to.")
     parser.add_argument("--file-out", default="/tmp/lathe_view", help="File the engine writes the current player-facing text/prompts (and debug) to for the AI to read at leisure.")
+    parser.add_argument("--file-backstage", default=None, help="When using --file, write the 'extra' stuff ( [DEBUG] blocks, Storyteller/Proofreader/Editor/Judge editing details, full plans/prompts) to this separate file so you can tail the mechanics/editing while keeping --file-out as the clean story view.")
     parser.add_argument("--mock", action="store_true", help="Use MockClient (no real model load) for self-play, testing the file channel, 3-beat loop, editing, entities, judge/epilogue with the AI driving moves via files. Ideal for AI to play itself in any env.")
     parser.add_argument("--log-file", default=None, help="Append only the clean non-debug story output (narration, beat text, epilogue, input prompts, Game Over) to this file. All [DEBUG] and agent prompts stay on the console (only if --debug). Use this to keep a directory of clean play transcripts for AI self-play sessions.")
 
     args = parser.parse_args(raw_argv)
+
+    # Allow `... --file-backstage /tmp/lathe_backstage` (even without explicit --file) to enable the
+    # file two-stream workflow for `lathe new --file-backstage ...` etc.
+    if getattr(args, "file_backstage", None):
+        setattr(args, "file", True)
 
     # Debug logging (all the [DEBUG ...] agent activity, full prompts, entity dumps, etc.) is off by default.
     # Non-story/debug output only appears when --debug is passed. Use --log-file for a clean transcript of the actual story.
@@ -254,6 +260,7 @@ def main(argv: list[str] | None = None) -> None:
                 view_path=getattr(args, "file_out", "/tmp/lathe_view"),
                 log_prompts=args.log_prompts,
                 log_file=logf,
+                backstage_path=getattr(args, "file_backstage", None),
             )
             return
         elif is_server_mode:
@@ -629,6 +636,7 @@ def main(argv: list[str] | None = None) -> None:
                 view_path=getattr(args, "file_out", "/tmp/lathe_view"),
                 log_prompts=args.log_prompts,
                 log_file=getattr(args, "log_file", None),
+                backstage_path=getattr(args, "file_backstage", None),
             )
             return
         run_server(
@@ -647,6 +655,7 @@ def main(argv: list[str] | None = None) -> None:
             view_path=getattr(args, "file_out", "/tmp/lathe_view"),
             log_prompts=args.log_prompts,
             log_file=getattr(args, "log_file", None),
+            backstage_path=getattr(args, "file_backstage", None),
         )
         return
 

@@ -396,9 +396,9 @@ class LLMClient(ABC):
 
 
 class OllamaClient(LLMClient):
-    def __init__(self, base_url: str = "http://127.0.0.1:11436", model: str = "richardyoung/qwen3-14b-abliterated:latest") -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:11436", model: str | None = None) -> None:
         self.base_url = base_url.rstrip("/")
-        self.model = model
+        self.model = model or "richardyoung/qwen3-14b-abliterated:latest"
         self.uds = None
         self.http_base = self.base_url
         if self.base_url.startswith("unix://"):
@@ -439,7 +439,8 @@ class OllamaClient(LLMClient):
                 except Exception:
                     return data.get("response", str(data))
             except Exception as e:
-                # fallback to /generate for older
+                chat_err = e
+                # fallback to /generate for older ollama or when /chat not supported
                 try:
                     gen_url = f"{self.http_base}/api/generate"
                     prompt = f"{system}\n\n{user}"
@@ -458,19 +459,41 @@ class OllamaClient(LLMClient):
                     resp = client.post(gen_url, json=gpayload)
                     resp.raise_for_status()
                     return resp.json().get("response", str(resp.json()))
-                except Exception:
+                except Exception as gen_e:
+                    # Provide a much more actionable error than the old generic "sandbox wall of text".
+                    # Distinguish the very common "model not pulled" 404 from actual sandbox / connectivity problems.
+                    err_text = f"{chat_err} {gen_e}".lower()
+                    base = self.base_url
+                    model = self.model
+
+                    if "404" in err_text or "not found" in err_text or "model" in err_text and "pull" not in err_text:
+                        # Almost always means the tag isn't available on the *ollama instance the client reached*.
+                        raise RuntimeError(
+                            f"Failed talking to Ollama at {base} for model {model}.\n\n"
+                            f"Root error: {chat_err}\n\n"
+                            "This usually means the model has not been pulled on the Ollama server "
+                            "you are talking to.\n"
+                            "In the terminal tab where `ollama serve` is running, do:\n"
+                            f"    ollama pull {model}\n\n"
+                            "Then restart your lathe command in the other tab.\n"
+                            "If you started the server with a custom OLLAMA_HOST / port / socket, "
+                            "make sure the *same* OLLAMA_HOST is visible in the environment of the "
+                            "tab running `lathe tui` (or `lathe human --tui`, or `lathe new --no-auto-ollama`).\n"
+                        ) from chat_err
+
+                    # Fallback to the previous detailed guidance (sandbox, launch agents, manual serve, etc.)
                     raise RuntimeError(
-                        f"Failed talking to Ollama at {self.base_url} for model {self.model}.\n"
+                        f"Failed talking to Ollama at {base} for model {model}.\n"
                         "This is under strict sandbox (no-network). Communication is only via unix socket to the controlled ollama (started outer, also under no-network).\n"
                         "No IP packets (including localhost) are possible from client or ollama process.\n"
-                        f"Error: {e}\n\n"
+                        f"Error: {chat_err}\n\n"
                         "Even with no desktop app, something may still be on 11434 (Ollama often has launch agents that relaunch).\n"
                         "To start manual server safely (protects your main terminal):\n"
                         "  1. From project root: make stop-ollama   # best: kills processes + unloads launch agents\n"
                         "  2. Or manually: lsof -i :11434 -sTCP:LISTEN ; kill <PID>\n"
                         "  3. Open a *new terminal tab* (Cmd+T), then run:\n"
-                        f"     OLLAMA_HOST={self.base_url} ollama serve\n"
-                        "  4. Back in your main tab: lathe new --no-auto-ollama\n\n"
+                        f"     OLLAMA_HOST={base} ollama serve\n"
+                        "  4. Back in your main tab: lathe tui --no-auto-ollama   (or lathe human --tui --no-auto-ollama, or lathe new --no-auto-ollama)\n\n"
                         "This way the serve is in its own tab (if it fails, only that tab is affected).\n"
                         "Recommended alternatives (SuperGrok Heavy suggestions for testing):\n"
                         "  ollama pull huihui_ai/Qwen3.6-abliterated:35b\n"
@@ -479,14 +502,14 @@ class OllamaClient(LLMClient):
                         "  ollama pull fluffy/l3-8b-stheno-v3.2\n"
                         "  ollama pull moophlo/MistralRP-Noromaid-uncensored-Mistral-7B-GGUF\n"
                         "  ollama pull dfebrero/DavidAU-Llama-3.2-8X3B-MOE-Dark-Champion-Instruct-uncensored-abliterated-18.4B"
-                    ) from e
+                    ) from chat_err
 
 
 class MLXClient(LLMClient):
-    def __init__(self, model_ref: str) -> None:
+    def __init__(self, model_ref: str | None = None) -> None:
         if mlx_load is None or mlx_generate is None:
             raise RuntimeError("mlx-lm required. pip install '.[mlx]' (Apple Silicon)")
-        self.model_ref = model_ref
+        self.model_ref = model_ref or "mlx-community/Llama-3.2-3B-Instruct-4bit"
         self._model = None
         self._tokenizer = None
 
@@ -631,25 +654,17 @@ def _resolve_gguf_model(model: str) -> str:
 
 
 class LlamaCppClient(LLMClient):
-    def __init__(self, model_path: str, **kwargs: Any) -> None:
+    def __init__(self, model_path: str | None = None, **kwargs: Any) -> None:
         if LlamaCpp is None:
             raise RuntimeError("llama-cpp-python required. pip install '.[llama_cpp]'")
-        resolved = _resolve_gguf_model(model_path)
+        path = model_path or "/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf"
+        resolved = _resolve_gguf_model(path)
         if not os.path.exists(resolved):
             raise FileNotFoundError(f"GGUF not found after resolve: {resolved}")
         self.model_path = resolved
         n_ctx = kwargs.get("n_ctx", 4096)
         self.llm = LlamaCpp(
             model_path=resolved,
-            n_ctx=n_ctx,
-            n_gpu_layers=kwargs.get("n_gpu_layers", -1),
-            verbose=kwargs.get("verbose", False),
-            repeat_penalty=kwargs.get("repeat_penalty", 1.08),
-            top_k=kwargs.get("top_k", 64),
-        )
-        n_ctx = kwargs.get("n_ctx", 4096)
-        self.llm = LlamaCpp(
-            model_path=model_path,
             n_ctx=n_ctx,
             n_gpu_layers=kwargs.get("n_gpu_layers", -1),
             verbose=kwargs.get("verbose", False),
@@ -681,8 +696,43 @@ class LlamaCppClient(LLMClient):
             return str(resp).strip()
 
 
-def get_client(backend: str, model: str, **kwargs: Any) -> LLMClient:
+def get_client(backend: str, model: str | None, **kwargs: Any) -> LLMClient:
     backend = (backend or "ollama").lower()
+
+    # If the *provided* model is a .gguf path, always force the llama-cpp backend.
+    # This is critical for `lathe tui --model /path/to.gguf` (or human equivalent) where
+    # the caller may have done `backend or "ollama"` without a --backend flag.
+    # Without this, we would instantiate OllamaClient(model="/path/to.gguf") and then
+    # get 400 Bad Request (or model-not-found) when it tries to talk to the ollama API.
+    if model and isinstance(model, str) and model.lower().endswith(".gguf"):
+        backend = "llama-cpp"
+
+    # Centralized defaulting so that `lathe tui`, `lathe human`, direct create_narrator(model=None),
+    # or any path that omits --model never produces a client with model=None (which produces
+    # "model": null → 400 Bad Request from Ollama and the scary sandbox error message).
+    # Prefer the local GGUF (if the file is present) for the best out-of-box experience *unless*
+    # the caller explicitly asked for the ollama backend (e.g. --no-auto-ollama + manual serve on
+    # a specific OLLAMA_HOST / port). In that case we still default the *ollama tag* but keep the
+    # requested backend so the user's manual ollama server is used.
+    if not model:
+        DEFAULT_GGUF = "/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf"
+        b = (backend or "").lower().strip()
+        gguf_exists = os.path.exists(DEFAULT_GGUF)
+        if gguf_exists and b in ("", "llama-cpp", "llama_cpp", "gguf"):
+            # No backend specified, or explicitly llama/gguf: prefer the fast local GGUF
+            # (the best default experience). Do *not* do this if caller explicitly said
+            # backend="ollama" (they may be using --no-auto-ollama + a manually started
+            # server on a custom port/uds, and want the ollama path + default tag).
+            model = DEFAULT_GGUF
+            backend = "llama-cpp"
+        elif b == "mlx":
+            model = "mlx-community/Llama-3.2-3B-Instruct-4bit"
+        else:
+            # ollama (explicit or by default)
+            model = "richardyoung/qwen3-14b-abliterated:latest"
+            if not b or b == "none":
+                backend = "ollama"
+
     if backend == "ollama":
         base = kwargs.get("ollama_base_url") or os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11436")
         auto = kwargs.get("auto_start_ollama", True)

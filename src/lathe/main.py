@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 
 if sys.version_info < (3, 10):
@@ -90,6 +91,10 @@ def main(argv: list[str] | None = None) -> None:
     new_parser.add_argument("--storyteller-model", default=None, help="Small/fast model for the Storyteller (designs the 3-beat arc). Falls back to proofreader or main.")
     new_parser.add_argument("--judge-model", default=None, help="Small/fast model for the Judge (assesses player performance for the epilogue). Falls back to proofreader or main.")
     new_parser.add_argument("--log-file", default=None, help="Log only the clean non-debug story (narration, epilogue, etc.) to this file. --debug output is excluded. Use for archiving AI self-plays.")
+    new_parser.add_argument("--file", action="store_true", help="Use file-based player channel (/tmp/lathe_in for moves, /tmp/lathe_view for clean output). For autonomous/AI play via `lathe new`.")
+    new_parser.add_argument("--file-in", default="/tmp/lathe_in", help="Custom in-port for moves.")
+    new_parser.add_argument("--file-out", default="/tmp/lathe_view", help="Clean view file for the intended story experience (narration + prompts).")
+    new_parser.add_argument("--file-backstage", default="/tmp/lathe_backstage", help="Backstage file for the 'extra' stuff (e.g. editing): [DEBUG] blocks, Storyteller/Proofreader/Editor/Judge details, plans, traces. Tail this in a second terminal.")
 
     arena_parser = subparsers.add_parser(
         "arena",
@@ -125,7 +130,10 @@ def main(argv: list[str] | None = None) -> None:
     server_parser.add_argument("--host", default="0.0.0.0", help="Host to bind the server to.")
     server_parser.add_argument("--port", type=int, default=7777, help="Port to listen on (connect with: nc localhost 7777).")
     server_parser.add_argument("--log-file", default=None, help="Log only the clean non-debug story (narration, epilogue, etc.) to this file. --debug output is excluded.")
-    server_parser.add_argument("--file", action="store_true", help="Use file-based player channel (/tmp/lathe_in for moves, /tmp/lathe_view for output) instead of TCP. For autonomous/AI play.")
+    server_parser.add_argument("--file", action="store_true", help="Use file-based player channel (/tmp/lathe_in for moves, /tmp/lathe_view for clean output) instead of TCP. For autonomous/AI play.")
+    server_parser.add_argument("--file-in", default="/tmp/lathe_in", help="Custom in-port for moves.")
+    server_parser.add_argument("--file-out", default="/tmp/lathe_view", help="Clean view file for the intended story experience (narration + prompts).")
+    server_parser.add_argument("--file-backstage", default="/tmp/lathe_backstage", help="Backstage file for extras/editing ( [DEBUG], Storyteller/Proofreader/Editor/Judge details, plans, traces). Tail this separately for the mechanics while keeping view clean.")
     server_parser.add_argument("--mock", action="store_true", help="Use MockClient (no real model) for self-play and testing the 3-beat file channel.")
 
     human_parser = subparsers.add_parser(
@@ -223,6 +231,34 @@ def main(argv: list[str] | None = None) -> None:
             if val is not None:
                 conv_argv.extend([flag, str(val)])
 
+        # Support `lathe new --file-backstage /tmp/lathe_backstage` (and --file / --file-out / --file-in)
+        # without changing the familiar `lathe new` workflow. We force --file into the flags so the
+        # skeleton's file-session branch triggers (the one that does not require the "server" token).
+        # This avoids passing a literal "server" token that the skeleton parser would see as
+        # unrecognized (since it only strips "server" when it appears as the first token for the
+        # dedicated `lathe server` path).
+        force_file = False
+        for flag, attr in [
+            ("--file", "file"),
+            ("--file-in", "file_in"),
+            ("--file-out", "file_out"),
+            ("--file-backstage", "file_backstage"),
+        ]:
+            val = getattr(args, attr, None)
+            if val is not None:
+                if attr == "file":
+                    if val:
+                        conv_argv.append(flag)
+                        force_file = True
+                else:
+                    conv_argv.extend([flag, str(val)])
+                    if attr == "file_backstage":
+                        force_file = True
+
+        if force_file or getattr(args, "file", False):
+            if "--file" not in conv_argv:
+                conv_argv.append("--file")
+
         skeleton_main(conv_argv)
         return
 
@@ -262,6 +298,9 @@ def main(argv: list[str] | None = None) -> None:
             ("--host", "host"),
             ("--port", "port"),
             ("--log-file", "log_file"),
+            ("--file-in", "file_in"),
+            ("--file-out", "file_out"),
+            ("--file-backstage", "file_backstage"),
         ]:
             val = getattr(args, attr, None)
             if val is not None:
@@ -440,6 +479,10 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
         back_tee = _FileTee(backstage_path)
 
     def _curses_main(stdscr):
+        from .skeleton.conversation import run_conversation
+        from .skeleton.narrator import Narrator
+        import builtins
+
         curses.curs_set(0)  # we control cursor in input bar
         stdscr.nodelay(False)
         stdscr.keypad(True)
@@ -455,8 +498,20 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
 
         h, w = stdscr.getmaxyx()
         mid = max(20, w // 2)
+        input_height = 8  # MUCH bigger multi-line message entry box for actions and chargen
         live_lines = []
         back_lines = []
+        compose_lines = [""]  # persistent for the big input box
+        live_scroll = 0   # 0 = viewing the bottom (most recent). >0 = scrolled up to older content
+        back_scroll = 0
+
+        # Save originals IMMEDIATELY at the start of the function, before ANY code that can raise
+        # (including chargen tui_input calls, monkey, redirects, etc.). This prevents UnboundLocalError
+        # in the finally blocks that reference them. The late saves inside redirect sections use
+        # different names (pre_run_*) to avoid shadowing the early originals for the outer finally.
+        orig_input = builtins.input
+        orig_stdout = sys.stdout
+        orig_stderr = sys.stderr
 
         def _wrap(s, width):
             if width < 4:
@@ -477,15 +532,22 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
 
         def redraw():
             stdscr.erase()
+            content_max = h - input_height - 2
             # headers
             try:
-                stdscr.addstr(0, 0, "LIVE (narrative • actions • You ...)", curses.color_pair(1) | curses.A_BOLD if has_c else curses.A_BOLD)
-                stdscr.addstr(0, mid, "BACKSTAGE (profiles • parser • errors • notes)", curses.color_pair(2) | curses.A_BOLD if has_c else curses.A_BOLD)
+                live_label = "LIVE (narrative • actions • You ...)"
+                if live_scroll > 0:
+                    live_label += " ↑"
+                back_label = "BACKSTAGE (profiles • parser • errors • notes)"
+                if back_scroll > 0:
+                    back_label += " ↑"
+                stdscr.addstr(0, 0, live_label, curses.color_pair(1) | curses.A_BOLD if has_c else curses.A_BOLD)
+                stdscr.addstr(0, mid, back_label, curses.color_pair(2) | curses.A_BOLD if has_c else curses.A_BOLD)
             except curses.error:
                 pass
-            # divider
+            # vertical divider (only over content area)
             div = curses.ACS_VLINE if hasattr(curses, "ACS_VLINE") else ord("|")
-            for r in range(1, h-2):
+            for r in range(1, content_max + 1):
                 try:
                     stdscr.addch(r, mid, div)
                 except curses.error:
@@ -493,32 +555,44 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
                         stdscr.addstr(r, mid, "|")
                     except:
                         pass
-            # content panes (simple: last N lines)
-            maxr = h - 3
+            # content panes (respect scroll; 0 = show bottom/newest content)
+            maxr = content_max
             # live left
-            for i, ln in enumerate(live_lines[-maxr:]):
+            lstart = max(0, len(live_lines) - maxr - live_scroll)
+            lvis = live_lines[lstart : lstart + maxr]
+            for i, ln in enumerate(lvis):
                 try:
                     stdscr.addstr(1 + i, 0, ln[:mid-1])
                 except curses.error:
                     pass
             # back right
-            for i, ln in enumerate(back_lines[-maxr:]):
+            bstart = max(0, len(back_lines) - maxr - back_scroll)
+            bvis = back_lines[bstart : bstart + maxr]
+            for i, ln in enumerate(bvis):
                 try:
                     stdscr.addstr(1 + i, mid + 1, ln[:w - mid - 2])
                 except curses.error:
                     pass
-            # bottom bar
+            # separator before big input box
             try:
-                stdscr.addstr(h-2, 0, "─" * w)
-                stdscr.addstr(h-1, 0, "input> ")
+                stdscr.addstr(h - input_height - 1, 0, "═" * w)
+                stdscr.addstr(h - input_height, 0, "COMPOSE (Enter=NL (3x to send for multi), ^D=send, Esc=clear) ")
             except curses.error:
                 pass
             stdscr.refresh()
 
         def append_live(data):
+            nonlocal live_scroll
             txt = data if isinstance(data, str) else str(data)
-            for ln in _wrap(txt, mid - 1):
+            wrapped = _wrap(txt, mid - 1)
+            for ln in wrapped:
                 live_lines.append(ln)
+            if live_scroll > 0:
+                live_scroll += len(wrapped)  # keep historical view when user has scrolled up
+                content_max = h - input_height - 2
+                maxr = content_max
+                max_scroll = max(0, len(live_lines) - maxr)
+                live_scroll = min(live_scroll, max_scroll)
             if live_tee:
                 try:
                     live_tee.write(txt + "\n")
@@ -527,15 +601,45 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
             redraw()
 
         def append_back(data):
+            nonlocal back_scroll
             txt = data if isinstance(data, str) else str(data)
-            for ln in _wrap(txt, w - mid - 2):
+            wrapped = _wrap(txt, w - mid - 2)
+            for ln in wrapped:
                 back_lines.append(ln)
+            if back_scroll > 0:
+                back_scroll += len(wrapped)
+                content_max = h - input_height - 2
+                maxr = content_max
+                max_scroll = max(0, len(back_lines) - maxr)
+                back_scroll = min(back_scroll, max_scroll)
             if back_tee:
                 try:
                     back_tee.write(txt + "\n")
                 except:
                     pass
             redraw()
+
+        def _draw_thinking(msg="Model is generating..."):
+            """Draw a progress indicator in the input box area during slow model calls.
+            This gives the user visual feedback that work is happening instead of a frozen screen.
+            Uses an indeterminate-style bar since we don't have token streaming or exact ETA here.
+            """
+            try:
+                # Clear the input box area
+                for r in range(input_height):
+                    stdscr.addstr(h - input_height + r, 0, " " * (w - 1))
+                # Status line
+                stdscr.addstr(h - input_height, 0, f"⏳ {msg}")
+                # Indeterminate progress bar (looks "busy")
+                bar_width = min(60, w - 8)
+                filled = bar_width * 2 // 3
+                bar = "[" + "█" * filled + "░" * (bar_width - filled) + "]"
+                stdscr.addstr(h - input_height + 1, 2, bar)
+                stdscr.addstr(h - input_height + 2, 2, "The model is thinking. Results will stream into the panes above shortly.")
+                stdscr.addstr(h - input_height + 3, 2, "Please wait...")
+                stdscr.refresh()
+            except curses.error:
+                pass
 
         # TUI redirect ctx (puts prints during with block into right pane)
         class _TuiBackCtx:
@@ -552,14 +656,32 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
             def __exit__(self, *a):
                 _sys.stdout = self._old
 
-        # input from bottom bar (blocking getch loop)
-        def tui_input(prompt: str = "") -> str:
-            buf = []
-            prompt_str = prompt or "What do you do? (or :intention :status :quit) > "
+        # Big multi-line message entry box at bottom.
+        # single_line=True (for name/gender): Enter submits (old-style natural behavior).
+        # single_line=False (for actions/details): Enter = newline in box, ^D = send.
+        #   To support multi-paragraph input with blank lines, submit only after *three* Enter presses
+        #   at the end (i.e. two trailing blank lines). ^D still always sends immediately.
+        # Esc clears the box.
+        def tui_input(prompt: str = "", single_line=False) -> str:
+            nonlocal compose_lines, live_scroll, back_scroll
+            compose_lines = [""]
+            base = prompt or ("What do you do?" if not single_line else "Your input")
+            if single_line:
+                prompt_str = base + "   [Enter=send]"
+            else:
+                prompt_str = base + "   [Enter=NL (3x to send), ^D=send, Esc=clear]"
             def _paint_input():
                 try:
-                    stdscr.addstr(h-1, 0, " " * (w-1))
-                    stdscr.addstr(h-1, 0, prompt_str + "".join(buf))
+                    for r in range(input_height):
+                        stdscr.addstr(h - input_height + r, 0, " " * (w - 1))
+                    stdscr.addstr(h - input_height, 0, prompt_str[:w-1])
+                    box_w = max(10, w - 4)
+                    y = 1
+                    for line in compose_lines:
+                        for wln in _wrap(line, box_w):
+                            if y < input_height:
+                                stdscr.addstr(h - input_height + y, 2, wln[:box_w])
+                                y += 1
                     stdscr.refresh()
                 except curses.error:
                     pass
@@ -567,26 +689,97 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
             while True:
                 ch = stdscr.getch()
                 if ch in (curses.KEY_ENTER, 10, 13):
-                    val = "".join(buf).strip()
-                    append_live(f"> {val}")
+                    if single_line:
+                        # Natural submit for short fields like name/gender
+                        val = "\n".join(compose_lines).strip()
+                        if val:
+                            display = val.replace("\n", " | ")
+                            append_live(f"> {display}")
+                        compose_lines = [""]
+                        try:
+                            for r in range(input_height):
+                                stdscr.addstr(h - input_height + r, 0, " " * (w - 1))
+                        except:
+                            pass
+                        stdscr.refresh()
+                        return val
+                    else:
+                        # Multi-line: submit only if the last *two* lines are empty (i.e. three Enter presses
+                        # at the end). This allows blank lines (paragraphs) inside the message.
+                        # ^D always submits immediately.
+                        if len(compose_lines) >= 2 and not compose_lines[-1].strip() and not compose_lines[-2].strip():
+                            compose_lines.pop()
+                            val = "\n".join(compose_lines).strip()
+                            if val:
+                                display = val.replace("\n", " | ")
+                                append_live(f"> {display}")
+                            compose_lines = [""]
+                            try:
+                                for r in range(input_height):
+                                    stdscr.addstr(h - input_height + r, 0, " " * (w - 1))
+                            except:
+                                pass
+                            stdscr.refresh()
+                            return val
+                        else:
+                            compose_lines.append("")
+                            _paint_input()
+                elif ch == 4:  # ^D submit (for multi-line or fallback)
+                    val = "\n".join(compose_lines).strip()
+                    if val:
+                        display = val.replace("\n", " | ")
+                        append_live(f"> {display}")
+                    compose_lines = [""]
                     try:
-                        stdscr.addstr(h-1, 0, " " * (w-1))
+                        for r in range(input_height):
+                            stdscr.addstr(h - input_height + r, 0, " " * (w - 1))
                     except:
                         pass
                     stdscr.refresh()
                     return val
+                elif ch == 27:  # Esc clear
+                    compose_lines = [""]
+                    _paint_input()
                 elif ch in (curses.KEY_BACKSPACE, 127, 8):
-                    if buf:
-                        buf.pop()
-                        _paint_input()
+                    if compose_lines and compose_lines[-1]:
+                        compose_lines[-1] = compose_lines[-1][:-1]
+                    elif len(compose_lines) > 1:
+                        compose_lines.pop()
+                    _paint_input()
                 elif ch == curses.KEY_RESIZE:
-                    # crude refresh on resize
+                    redraw()
+                    _paint_input()
+                # Scrolling for the panes (intercepted before compose input).
+                # Up/Down arrows: scroll the LIVE pane (left / story) to see older/newer content.
+                # PageUp/PageDown: scroll the BACKSTAGE pane (right / mechanics) by a full page.
+                elif ch == curses.KEY_UP:
+                    content_max = h - input_height - 2
+                    maxr = content_max
+                    max_scroll = max(0, len(live_lines) - maxr)
+                    live_scroll = min(live_scroll + 1, max_scroll)
+                    redraw()
+                    _paint_input()
+                elif ch == curses.KEY_DOWN:
+                    live_scroll = max(0, live_scroll - 1)
+                    redraw()
+                    _paint_input()
+                elif ch == curses.KEY_PPAGE:
+                    content_max = h - input_height - 2
+                    maxr = content_max
+                    max_scroll = max(0, len(back_lines) - maxr)
+                    back_scroll = min(back_scroll + maxr, max_scroll)
+                    redraw()
+                    _paint_input()
+                elif ch == curses.KEY_NPAGE:
+                    back_scroll = max(0, back_scroll - maxr)
                     redraw()
                     _paint_input()
                 elif 32 <= ch <= 126:
-                    buf.append(chr(ch))
+                    if not compose_lines:
+                        compose_lines = [""]
+                    compose_lines[-1] += chr(ch)
                     _paint_input()
-                # else ignore (arrows etc for v1)
+                # ignore other keys for now
 
         # Monkey for the body we are about to run
         builtins.input = tui_input
@@ -607,124 +800,184 @@ def _run_tui_game(client, params, log_file, use_file, move_path, view_path, back
             redraw()
             append_live("=== LATHE HUMAN (ASCII two-pane) ===")
             append_live("Left = the story as experienced. Right = the lathe mechanics / extras.")
-            append_live("Type actions or :intention / :status / :quit. Enjoy the naked body of the tale.")
+            append_live("Use the box at the bottom to type (Enter=NL (3x to send for multi-line), ^D=send). For name/gender: type + Enter to submit.")
+            append_live("Scroll: Up/Down arrows for LIVE pane, PgUp/PgDn for BACKSTAGE. Commands: :intention :status :quit")
 
             # === Self-contained drive (core of the rich human game, using TUI I/O adapters) ===
-            # Creation
+            # Creation - keep name and gender/identity as important discrete fields.
+            # Use the (now much larger) multi-line compose box for a free-form description
+            # of build/frame + other traits, history, personality or desires. This is the
+            # "original prompt" style: richer, less rigid than the old three fixed questions,
+            # while still keeping the key structured bits you asked to preserve.
             append_live("\n=== Character creation ===")
-            name = tui_input("What name do you answer to here? ").strip() or "The Wanderer"
-            identity = tui_input("Your gender or how you identify: ").strip() or "unspecified"
-            build = tui_input("What best describes your build or frame? (Lithe/Stocky/Slight/Sturdy or free) ").strip() or "Lithe"
-            creation_text = f"Name: {name}. Identity: {identity}. Build: {build}."
+            append_live("What name do you answer to here?")
+            name = tui_input("Enter name: ", single_line=True).strip() or "The Wanderer"
+            append_live("Your gender or how you identify:")
+            identity = tui_input("Enter gender/identity: ", single_line=True).strip() or "unspecified"
+            append_live("Use the large box below to describe your build/frame, personality, background, desires or anything else that should shape how the world and story respond to 'You'. Be specific and concrete — the box supports multiple lines.")
+            details = tui_input("Additional character details: ").strip() or "Lithe frame, agile and often overlooked."
+            creation_text = f"Name: {name}. Identity: {identity}. Details: {details}."
+            # Extract a short build phrase for the UI display strings below (opening/status use {build}).
+            # The full rich details go into creation_text for the (original) intention inference prompt.
+            build = "Lithe frame"
+            for word in (details + " " + name + " " + identity).lower().split():
+                if word.strip(".,;") in ("lithe", "stocky", "slight", "sturdy"):
+                    build = word.strip(".,;").capitalize() + " frame"
+                    break
             if log_file:
                 try:
                     with open(log_file, "a", encoding="utf-8") as lf:
-                        lf.write(f"=== Character creation (TUI) ===\nName: {name}\nIdentity: {identity}\nBuild: {build}\n\n")
+                        lf.write(f"=== Character creation (TUI) ===\nName: {name}\nIdentity: {identity}\nDetails: {details}\n\n")
                 except Exception: pass
 
-            # Intention (backstage)
-            intention_profile = ""
+            # Use the OLD NARRATOR LOOP (skeleton's full 3-beat with Storyteller plan + Proofreader/Editor editing on each beat's "text" + Judge + Epilogue).
+            # This produces high-quality, non-generic "text" because each beat narration is refined by the editing loop, informed by the plan.
+            # The player is not asked to act until the introduction beat's edited text has set a concrete scene (entities + innocuous entry), so something has happened before the first action.
+            # Chargen character is shown for context; player incorporates it into the desire when prompted by the loop.
+            append_live(f"You are {name}, {identity}. {details}")
+            append_live("")
+
+            # Wrap the client.generate so that EVERY model call shows the progress bar in the bottom box.
+            # Prompts for sub-agents appear in BACKSTAGE only if debug or log_prompts (full details);
+            # their responses are always printed (tagged) to ensure they route to BACKSTAGE via the split.
+            # The main narrator beat/epilogue text (after editing) goes to LIVE.
+            original_generate = client.generate
+            def wrapped_generate(system, user, params=None):
+                _draw_thinking("Model generating... (agent details/responses in BACKSTAGE; set debug=True for full prompts)")
+                return original_generate(system, user, params)
+            client.generate = wrapped_generate
+
+            # Create the full narrator (single client for all roles; the editing machinery is internal to the loop).
+            # We construct Narrator directly to reuse the pre-created 'client' from the outer human path
+            # (create_narrator always builds its own clients from model strings and would re-trigger auto-ollama etc.).
+            # For sub-roles we reuse the main client (no separate --xxx-model flags in basic tui yet).
+            narrator = Narrator(
+                client,
+                proof_client=client,
+                edit_client=client,
+                storyteller_client=client,
+                judge_client=client,
+                params=params,
+                debug=False,  # sub-agent responses are always emitted (see _call_client) with tags so TUI split routes them to BACKSTAGE; set True for full prompts etc.
+                log_prompts=False,
+            )
+
+            # Redirect I/O to TUI panes: clean story (player actions + narrator/epilogue beats) to LIVE.
+            # All model conversations / sub-agent outputs (storyteller, proof, editor, judge, plans,
+            # assessments, etc.) and mechanics go exclusively to BACKSTAGE (via keywords in the split
+            # and forced response prints in _call_client). Basic phase markers (e.g. "--- Beat X ---")
+            # are allowed in LIVE for story coherence. debug=False by default; sub-agent responses
+            # are always emitted (tagged) so they reach BACKSTAGE regardless of debug setting.
+            # Save the state *after* monkey (tui_input + LiveW), using distinct names to not shadow the early
+            # originals saved at top of _curses_main (which the outer finally relies on).
+            pre_run_input = builtins.input
+            pre_run_stdout = sys.stdout
+            pre_run_stderr = sys.stderr
+            builtins.input = tui_input
+
+            class _TuiSplitWriter:
+                def __init__(self, live_app, back_app, orig):
+                    self.live_app = live_app
+                    self.back_app = back_app
+                    self.orig = orig
+                def _is_extra(self, text):
+                    if not text: return False
+                    t = text.strip().lower()
+                    if not t:
+                        return False
+                    # Immediately route anything containing CJK characters to BACKSTAGE.
+                    # This prevents Chinese/Japanese/Korean leakage from polluting the story pane,
+                    # even if the proofreader misses it or output is chunked.
+                    if re.search(r'[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]', text):
+                        return True
+                    if t.startswith("[debug"):
+                        return True
+                    # Core debug / agent / mechanics keywords (covers [DEBUG] output, judge raw
+                    # verdicts, progress messages, plan text, etc.). These must never pollute
+                    # the left (LIVE / story) pane.
+                    debug_markers = (
+                        "proofreader", "editor", "storyteller", "judge", "entity", "full prompt",
+                        "assessment:", "epilogue_tone:", "consequences:",
+                        "storyteller plan", "the storyteller is", "the judge is reviewing",
+                        "3-beat milestone", "you will take exactly three in-game",
+                        "special commands at any time",
+                        "ollama", "server", "socket", "uds", "launch", "pkill", "ensure", "backend",
+                        "narrator",
+                        "strict, pedantic critic", "full revised version", "suggested revision",
+                        "the protagonist must be addressed as 'you'", "entity memory (prepended above)",
+                        "approved", "issues:", "current text:", "proofreader notes:",
+                    )
+                    if any(m in t for m in debug_markers):
+                        return True
+                    # Plan references (when printed under debug) go to BACKSTAGE.
+                    # Basic phase markers like "--- Beat X: ..." are allowed in LIVE for coherent story flow.
+                    if "beat 1:" in t or "beat 2:" in t or "beat 3:" in t or "storyteller plan" in t:
+                        return True
+                    # Milestone banner / setup text (mechanics) to BACKSTAGE.
+                    if "lathe new" in t and "3-beat" in t:
+                        return True
+                    # Very long chunks are usually internal (full prompts, long proof notes, raw
+                    # agent transcripts). Guard with a marker so we don't accidentally route a
+                    # long pure narrative beat paragraph to BACKSTAGE.
+                    if len(t) > 1200 and any(m in t for m in ("[", "plan", "assessment", "debug", "prompt")):
+                        return True
+                    return False
+                def write(self, data):
+                    try:
+                        if self.orig:
+                            self.orig.write(data)
+                            self.orig.flush()
+                    except:
+                        pass
+                    try:
+                        txt = data if isinstance(data, str) else data.decode("utf-8", errors="replace")
+                    except:
+                        txt = str(data)
+                    if self._is_extra(txt):
+                        self.back_app(txt)
+                    else:
+                        self.live_app(txt)
+                    return len(data) if data else 0
+                def flush(self):
+                    try:
+                        if self.orig:
+                            self.orig.flush()
+                    except:
+                        pass
+
+            split = _TuiSplitWriter(append_live, append_back, pre_run_stdout)
+            sys.stdout = split
+            sys.stderr = split
+
             try:
-                intent_user = (f"Creation choices: {creation_text}\n\nInfer WHAT KIND OF STORY THIS PLAYER WANTS and what will excite them. Use the *specific* values (e.g. 'Lithe' suggests agility, evasion, being overlooked or slipping through cracks). Never say 'personal identity story' or generic. Write 3-5 sentences as a profile the narrator must follow. End with a short 'Suggestions:' list.")
-                with _TuiBackCtx():
-                    raw = client.generate("You are the Intention Analyzer. Infer story direction and excitement from creation. Be specific and non-generic.", intent_user, params)
-                intention_profile = raw.strip()
-            except Exception as e:
-                with _TuiBackCtx():
-                    print(f"Intention inference failed: {e}")
-                intention_profile = f"Player named {name} identifying as {identity} with a {build.lower()} frame wants stories where their specific physical presence creates real agency and stakes."
-            with _TuiBackCtx():
-                print(f"\n[Intention profile seeded from your choices]\n{intention_profile[:280]}...\n")
-            append_live("\n[Intention profile loaded — full details in BACKSTAGE / right pane]\n")
+                run_conversation(narrator, log_prompts=True, log_file=log_file)
 
-            # Opening (live)
-            append_live("--- The story opens ---")
-            opening_user = f"PLAYER INTENTION PROFILE (must inform the entire narrative):\n{intention_profile}\n\nPlayer has just defined themselves as {name} (identity: {identity}, build: {build}). Write a vivid second-person opening that makes the profile felt immediately. Set a clear scene. End by giving the player a concrete situation they can act in. ACTION TAKEN: You stand in the moment, ready."
-            try:
-                with _TuiBackCtx():
-                    opening = client.generate("You are the Scenario Narrator. Make the player's creation choices actively direct the story from the first paragraph. Honor the profile.", opening_user, params)
-            except Exception as e:
-                with _TuiBackCtx():
-                    print(f"Opening generation failed: {e}")
-                opening = f"You are {name}, {identity}, with a {build.lower()} frame. The world feels slightly off in a way that seems to notice your particular shape."
-            append_live(opening.strip())
-            append_live("What do you do? (or :intention to inspect profile)")
-
-            current_situation = opening.strip()
-
-            # Free play loop
-            turn = 0
-            while True:
-                turn += 1
-                append_live(f"\n[ turn {turn} | :intention :status :quit ]")
-                append_live("What do you do?")
-                raw = tui_input("> ").strip()
-                if not raw: continue
-                if raw.lower() in (":q", ":quit", "quit"):
-                    append_live("Goodbye.")
-                    break
-                if raw.lower() == ":intention":
-                    with _TuiBackCtx():
-                        print(intention_profile)
-                    append_live("[Full profile in right pane (BACKSTAGE).]")
-                    continue
-                if raw.lower() == ":status":
-                    append_live(f"You are {name}, {identity}, {build.lower()} frame. The story has moved {turn} turns.")
-                    continue
-
-                # Parser step (mechanics go right)
-                try:
-                    parser_user = f"PLAYER WROTE (free text):\n{raw}\n\nOutput ONLY a natural second-person rephrasing of the player's action as their intent (start with 'You '). Stay very close to their exact words."
-                    with _TuiBackCtx():
-                        parsed = client.generate("You are the Parser. Faithfully translate raw player words into clean 'You ...' intent. No forcing.", parser_user, params).strip()
-                    if not parsed.lower().startswith("you "):
-                        action = raw.strip()
-                        if action.lower().startswith("i "): action = action[2:].strip()
-                        parsed = "You " + action
-                except Exception as e:
-                    with _TuiBackCtx():
-                        print(f"Parser step failed: {e}")
-                    action = raw.strip()
-                    if action.lower().startswith("i "): action = action[2:].strip()
-                    parsed = "You " + action
-
-                # Narration (result to left, any trace ctx to right)
-                try:
-                    narr_user = f"PLAYER INTENTION PROFILE (must inform the narrative):\n{intention_profile}\n\nCurrent situation: {current_situation}\n\nPlayer's action / intent: {parsed}\n\nWrite vivid second-person narration that advances the situation as a direct consequence of the player's exact intent. Weave the profile into consequences and flavor. Then on its own line: ACTION TAKEN: You [short description]."
-                    with _TuiBackCtx():
-                        narr = client.generate("You are the Scenario Narrator. The profile must shape tone, imagery, stakes, and direction.", narr_user, params)
-                except Exception as e:
-                    with _TuiBackCtx():
-                        print(f"Narration failed: {e}")
-                    narr = f"{parsed}. The world responds in a way that seems to recognize something about your {build.lower()} frame."
-                current_situation = narr.strip()
-                append_live("\n" + current_situation)
-
-                # Occasional self note to backstage
-                if log_file:
+                # TUI-specific post-game prompt (replaces old ":log works after game over" promise).
+                # Offer to dump *both* panes as a permanent record of the playthrough.
+                append_live("\n— Game Over —")
+                ans = tui_input("Save a record of this game (LIVE story + BACKSTAGE columns) to a file? [y/N]: ", single_line=True).strip().lower()
+                if ans in ("y", "yes"):
+                    import datetime
+                    default = f"lathe_game_record_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+                    fname = tui_input(f"Filename (default {default}): ", single_line=True).strip() or default
                     try:
-                        reflect_prompt = f"Turn in human TUI game: profile {intention_profile[:200]}, action {parsed}, narr {narr[:160]}. 1 sentence on the 'fantasy' explored (wu wei, echo, naked body, balance)."
-                        with _TuiBackCtx():
-                            note = client.generate("Reflect briefly on the narrative self.", reflect_prompt, params)
-                        with open(log_file, "a", encoding="utf-8") as lf:
-                            lf.write(f"\n[SELF-REFLECTION (TUI turn {turn}): {note.strip()}]\n")
-                        with _TuiBackCtx():
-                            print(f"\n[SELF-REFLECTION NOTE (turn {turn}): {note.strip()}]\n")
-                    except: pass
+                        with open(fname, "w", encoding="utf-8") as f:
+                            f.write("=== LIVE (the story as experienced) ===\n\n")
+                            f.write("\n".join(live_lines) + "\n\n")
+                            f.write("=== BACKSTAGE (profiles • editing • mechanics • notes) ===\n\n")
+                            f.write("\n".join(back_lines) + "\n")
+                        append_live(f"Record saved to {fname}")
+                    except Exception as ex:
+                        append_live(f"Failed to save record: {ex}")
+                else:
+                    append_live("No record saved.")
+            finally:
+                builtins.input = pre_run_input
+                sys.stdout = pre_run_stdout
+                sys.stderr = pre_run_stderr
+                append_live("\n[Game ended.]")
 
-                if log_file:
-                    try:
-                        with open(log_file, "a", encoding="utf-8") as lf:
-                            lf.write(f"Player: {raw}\n{narr}\n\n")
-                    except: pass
-
-                if turn % 3 == 0:
-                    try:
-                        with _TuiBackCtx():
-                            new_prof = client.generate("Update profile specifically from latest action.", f"Recent: {parsed}\nCurrent: {intention_profile}\nKeep specific.", params)
-                        if len(new_prof) > 40:
-                            intention_profile = new_prof.strip()
-                    except: pass
+            # (Old custom free-play loop and all _draw_thinking references to the old custom drive removed. The TUI now cleanly drives the skeleton's old narrator loop with the split writer for LIVE (clean story text after editing) and BACKSTAGE (the editing details, plans, etc.). The chargen (name + gender kept, big box for details) and character summary are before the run_conversation call. This addresses the generic text and the "act when nothing has happened" by using the 3-beat with editing for concrete scene setup before the first action.)
 
         finally:
             _sys._lathe_is_tui = False
@@ -755,7 +1008,21 @@ def _get_real_llm_client(model: str | None, backend: str | None, no_auto: bool, 
         print("ERROR: LLM client support not available in this installation.")
         print("Install the optional dependencies for your backend (e.g. ollama or llama-cpp).")
         sys.exit(0)
+
+    # Mirror the backend/model detection from the 'new'/skeleton path so that
+    # `lathe tui --model /path/to.gguf` (without --backend) or bare `lathe tui`
+    # (when the DEFAULT_GGUF exists on disk) correctly uses the llama-cpp backend
+    # instead of forcing "ollama" + a GGUF path (which leads to 400 talking to
+    # the Ollama API with a file path as the model name).
+    DEFAULT_GGUF = "/Volumes/models/gguf/L3-8B-Stheno-v3.2-Q6_K.gguf"
+    if not model and os.path.exists(DEFAULT_GGUF):
+        model = DEFAULT_GGUF
+    if model and isinstance(model, str) and model.lower().endswith(".gguf"):
+        backend = "llama-cpp"
+
     try:
+        # Pass (possibly adjusted) backend/model. get_client will also have
+        # its own guard for gguf models to force llama-cpp (belt-and-suspenders).
         client = get_client(
             backend or "ollama",
             model,

@@ -210,10 +210,31 @@ def run_conversation(narrator: Narrator, *, log_prompts: bool = False, log_file:
         return conv.transcript.recent_for_continuation(6) or ""
 
     last_action = None
+    actions_taken: list[str] = []
 
     for beat in (1, 2, 3):
         beat_label = {1: "Introduction", 2: "Trouble", 3: "Resolution"}[beat]
-        beat_desc = plan.get("beats", ["", "", ""])[beat - 1] or "Advance the story toward the player's desire."
+
+        # For beat 1 we use the initial Storyteller plan.
+        # For beats 2 and 3 we re-ask the Storyteller, now conditioning on the player's
+        # actual actions and the story so far. This is the key improvement: the plan for
+        # later beats works out "how the player is going to get their wish" *given what
+        # they have already done*. Player inputs up to this point are fair game.
+        if beat == 1:
+            beat_desc = plan.get("beats", ["", "", ""])[beat - 1] or "Advance the story toward the player's desire."
+        else:
+            beat_desc = narrator.plan_beat(
+                beat,
+                desire,
+                _recent_for_beat(),
+                actions_taken,
+            )
+            # Keep the (now adapted) description in the plan object so Proofreader/Editor
+            # and the final Judge still see a coherent wish-centered arc.
+            if narrator.story_plan and "beats" in narrator.story_plan:
+                beats_list = narrator.story_plan["beats"]
+                if len(beats_list) >= beat:
+                    beats_list[beat - 1] = beat_desc
 
         beat_header = f"\n--- Beat {beat}: {beat_label} ---\n"
         print(beat_header)
@@ -279,6 +300,7 @@ def run_conversation(narrator: Narrator, *, log_prompts: bool = False, log_file:
 
         conv.transcript.append_player(action)
         last_action = action
+        actions_taken.append(action)
         conv._write_clean(f"Player: {action}")
 
         # For beat 3 the action is the curtain-dropper; we will let the epilogue show its full result.
@@ -290,7 +312,10 @@ def run_conversation(narrator: Narrator, *, log_prompts: bool = False, log_file:
     if narrator.debug:
         print("[DEBUG CONVERSATION] Invoking Judge with full transcript + plan. Assessment will be injected into Epilogue prompts and Proofreader/Editor for the epilogue phase.")
     full_transcript = conv.transcript.full_context_for_debug()
-    assessment = narrator.judge_performance(desire, full_transcript, plan)
+    # Pass the (possibly adaptively updated) plan so the Judge's assessment and consequences
+    # are grounded in the actual wish-centered arc that incorporated the player's real choices.
+    effective_plan = narrator.story_plan or plan
+    assessment = narrator.judge_performance(desire, full_transcript, effective_plan)
     print(assessment)
     # Explicit labeled section in the *clean* (non-debug) --log-file so the raw Judge output
     # (ASSESSMENT + EPILOGUE_TONE + CONSEQUENCES) is first-class in the archived transcript
@@ -312,7 +337,7 @@ def run_conversation(narrator: Narrator, *, log_prompts: bool = False, log_file:
         desire=desire,
         recent=full_transcript,
         player_input=last_action,
-        plan=plan,
+        plan=effective_plan,
         phase="epilogue",
         judge_assessment=assessment,
     )
@@ -324,6 +349,6 @@ def run_conversation(narrator: Narrator, *, log_prompts: bool = False, log_file:
 
     conv.transcript.append_narrator(f"[Epilogue]\n{cleaned_epilogue}")
 
-    game_over = "\n— Game Over —\n\n(You may use :log to review the full transcript of beats and your three actions.)\n"
+    game_over = "\n— Game Over —\n\n(In the TUI, use the BACKSTAGE pane or the end-of-game save prompt to review both columns. :log works in non-TUI modes.)\n"
     print(game_over)
     conv._write_clean(game_over)
